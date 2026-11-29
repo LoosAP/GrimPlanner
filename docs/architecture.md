@@ -32,7 +32,7 @@ app/ (Godot)                                src/GrimPlanner.Core/
    ├─ PartCache     loaded parts, sockets    Kitbash/KitLayout, BuildStarter  auto-assembly per loadout
    └─ SpaceGodot    file space <-> Godot     Kitbash/KitbashStore    SQLite: sockets, builds, regions, schemes, paints
   Painting/                                  Kitbash/KitbashJson     .grimunit files
-   ├─ PaintPanel    paint mode inspector     Mesh/ObjReader, ThreeMfReader, ThreeMfWriter, MeshFiles
+   ├─ PaintPanel    paint mode inspector     Mesh/ObjReader, ThreeMfReader, ThreeMfWriter, MeshFiles, MeshSplitter
    ├─ PaintList     paints with swatches     Painting/Paint, PaintCatalog  bundled + user paints
    ├─ SchemeDialogs scheme editor, own paint Painting/ChapterScheme  role → base/shade/layer/highlight
    └─ PaintShader   vertex colours + decals  Painting/RegionFinder   regions from creases, role guesses
@@ -94,7 +94,8 @@ facing it, turned by the chosen angle.
 (`PartIdentity`): fast for 500 MB files, but two same-size files with identical first and last megabytes
 would share a key. `PartLocator` finds moved or renamed files by key among same-size library files, and
 never opens a path from a unit file unless it lies inside a library folder. Unit files record file names
-only.
+only. A build node may show one split part of its file (`Body`, see `MeshSplitter`); its key is the file key
+plus ":" and the body index (`PartIdentity.ForBody`), so sockets and regions are kept per piece.
 
 *Export.* `ThreeMfWriter` writes each part in its file orientation, dropped to z = 0 and packed on plates of
 the configured size; plates sit side by side in one file. `ThreeMfReader` checks sizes and expands

@@ -12,8 +12,11 @@ namespace GrimPlanner.Core.Kitbash;
 public static class KitbashJson
 {
     public const string UnitFormat = "grimunit";
-    /// <summary>2: sockets of kind Grip and loose joints; older GrimPlanners say the file is newer instead of failing.</summary>
-    public const int UnitVersion = 2;
+    /// <summary>
+    /// 2: sockets of kind Grip and loose joints; 3: parts that are one split piece of a file (body).
+    /// Older GrimPlanners say the file is newer instead of failing (or showing a whole plate).
+    /// </summary>
+    public const int UnitVersion = 3;
     /// <summary>A unit is one miniature; this keeps a hostile file from building a huge tree.</summary>
     public const int MaxUnitParts = 500;
     /// <summary>Unit files are small JSON; anything larger is not one.</summary>
@@ -109,6 +112,10 @@ public static class KitbashJson
         if (nodes.Any(n => n is null || string.IsNullOrEmpty(n.PartKey) || n.FilePath is null))
         {
             throw new FormatException("unit file has a part without a key or file");
+        }
+        if (nodes.Any(n => n.Body is < 0 or >= Mesh.MeshSplitter.MaxBodies))
+        {
+            throw new FormatException("unit file has a part with a bad body number");
         }
         if (nodes.Select(n => n.Id).Distinct().Count() != nodes.Count)
         {

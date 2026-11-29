@@ -27,6 +27,7 @@ public partial class BuilderView : HSplitContainer
 
     private Build? _build;
     private BuildNode? _selected;
+    /// <summary>Sockets per piece (<see cref="PieceOf"/>): a file, or one split part of it.</summary>
     private readonly Dictionary<string, (List<Socket> Sockets, bool Saved)> _sockets = new(StringComparer.OrdinalIgnoreCase);
     private bool _placingSocket;
     private int _socketIndex = -1;
@@ -52,6 +53,7 @@ public partial class BuilderView : HSplitContainer
     private OptionButton _pickerScope = null!;
     private ItemList _picker = null!;
     private Button _savePreset = null!;
+    private Button _split = null!;
     private FileDialog _exportDialog = null!;
     private FileDialog _unitSaveDialog = null!;
     private FileDialog _unitOpenDialog = null!;
@@ -231,6 +233,7 @@ public partial class BuilderView : HSplitContainer
         box.AddChild(attachRow);
         var placeRow = new HBoxContainer();
         placeRow.AddChild(SmallButton("builder.put_on_base", PutOnBase));
+        placeRow.AddChild(_split = SmallButton("builder.split", SplitSelected));
         box.AddChild(placeRow);
         var slideRow = new HBoxContainer();
         slideRow.AddChild(new Label { Text = Localization.T("builder.slide"), TooltipText = Localization.T("builder.slide_tip") });
@@ -394,7 +397,7 @@ public partial class BuilderView : HSplitContainer
             var targets = new List<(MeshData, System.Numerics.Matrix4x4)>();
             foreach (var n in build.Nodes.ToList())
             {
-                var assets = await _cache.Get(n.FilePath);
+                var assets = await _cache.Get(n.FilePath, n.Body);
                 if (!IsInstanceValid(this) || _build != build)
                 {
                     return;
@@ -446,7 +449,7 @@ public partial class BuilderView : HSplitContainer
         }
         try
         {
-            var assets = await _cache.Get(node.FilePath);
+            var assets = await _cache.Get(node.FilePath, node.Body);
             if (!IsInstanceValid(this) || _build is null || _selected != node)
             {
                 return;
@@ -465,6 +468,86 @@ public partial class BuilderView : HSplitContainer
         {
             SetStatusText(Localization.T("status.warning", error.Message));
         }
+    }
+
+    /// <summary>
+    /// Replaces the selected whole file by its separate parts (a plate of helmets becomes one part
+    /// per helmet), each where it lay in the file; see <see cref="Build.Split"/>. The whole file
+    /// stays in the picker.
+    /// </summary>
+    private async void SplitSelected()
+    {
+        if (_build is not { } build || _selected is not { Body: null } node)
+        {
+            SetStatus("builder.select_first");
+            return;
+        }
+        try
+        {
+            var count = await _cache.BodiesOf(node.FilePath);
+            if (!IsInstanceValid(this) || _build != build || _selected != node || !build.Nodes.Contains(node))
+            {
+                return;
+            }
+            if (count < 2)
+            {
+                SetStatusText(Localization.T("builder.split_single", node.Name));
+                return;
+            }
+            var paint = node.Paint;
+            var pieces = build.Split(node, count);
+            foreach (var piece in pieces)
+            {
+                // fills, strokes and decals were placed on the whole file's mesh; only auto carries over
+                piece.Paint = paint is null || paint.Auto ? null : new GrimPlanner.Core.Painting.NodePaint { Auto = false };
+                if (_setAside.Contains(node.Id))
+                {
+                    _setAside.Add(piece.Id);
+                }
+            }
+            _setAside.Remove(node.Id);
+            Select(pieces[0]);
+            Refresh();
+            SetStatusText(Localization.T("builder.split_done", node.Name, count));
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    /// <summary>The Split button works on a whole file with more than one part; the parts are counted off the main thread.</summary>
+    private async Task ShowSplit(BuildNode? node)
+    {
+        _split.Disabled = true;
+        if (node is not { Body: null } || !System.IO.File.Exists(node.FilePath))
+        {
+            return;
+        }
+        try
+        {
+            var count = await _cache.BodiesOf(node.FilePath);
+            if (IsInstanceValid(this) && _selected == node && node.Body is null)
+            {
+                _split.Disabled = count < 2;
+            }
+        }
+        catch (Exception)
+        {
+            // an unreadable file can't be split; the button stays off (loading it reports the error)
+        }
+    }
+
+    /// <summary>Developer aid (--split "part"): selects a part by name and splits it.</summary>
+    public void SplitDemo(string partName)
+    {
+        if (_build?.Nodes.FirstOrDefault(n => n.Name == partName) is not { } node)
+        {
+            SetStatusText($"no part '{partName}'");
+            return;
+        }
+        Select(node);
+        SplitSelected();
     }
 
     /// <summary>A node and everything attached below it.</summary>
@@ -509,7 +592,7 @@ public partial class BuilderView : HSplitContainer
             PartBounds? baseBox = null;
             foreach (var node in build.Nodes.ToList())
             {
-                var assets = await _cache.Get(node.FilePath);
+                var assets = await _cache.Get(node.FilePath, node.Body);
                 if (!IsInstanceValid(this) || _build != build)
                 {
                     return;
@@ -743,6 +826,7 @@ public partial class BuilderView : HSplitContainer
         _roll.SetValueNoSignal(_selected?.Attachment is { } a ? Mathf.RadToDeg(a.RollRadians) : 0);
         _roll.Editable = _selected?.Attachment is { Loose: false };
         ShowSockets();
+        _ = ShowSplit(_selected);
     }
 
     private void FillTree()
@@ -807,15 +891,15 @@ public partial class BuilderView : HSplitContainer
 
     private async Task EnsureSockets(BuildNode? node, bool refresh = true)
     {
-        if (node is null || _sockets.ContainsKey(node.FilePath))
+        if (node is null || _sockets.ContainsKey(PieceOf(node)))
         {
             return;
         }
         try
         {
             var part = FindPart(node.FilePath);
-            var (sockets, saved) = await _cache.SocketsFor(node.FilePath, _store, part?.Type ?? PartType.Other, node.Name);
-            _sockets[node.FilePath] = (sockets.ToList(), saved);
+            var (sockets, saved) = await _cache.SocketsFor(node.FilePath, _store, part?.Type ?? PartType.Other, node.Name, node.Body);
+            _sockets[PieceOf(node)] = (sockets.ToList(), saved);
             if (refresh && IsInstanceValid(this))
             {
                 ShowSelection();
@@ -828,7 +912,7 @@ public partial class BuilderView : HSplitContainer
     }
 
     private List<Socket>? CurrentSockets() =>
-        _selected is not null && _sockets.TryGetValue(_selected.FilePath, out var entry) ? entry.Sockets : null;
+        _selected is not null && _sockets.TryGetValue(PieceOf(_selected), out var entry) ? entry.Sockets : null;
 
     private void FillSocketList()
     {
@@ -838,7 +922,7 @@ public partial class BuilderView : HSplitContainer
         {
             return;
         }
-        var saved = _sockets[_selected!.FilePath].Saved;
+        var saved = _sockets[PieceOf(_selected!)].Saved;
         for (var i = 0; i < list.Count; i++)
         {
             var label = list[i].Label switch
@@ -893,13 +977,13 @@ public partial class BuilderView : HSplitContainer
             return;
         }
         var node = _selected;
-        var key = (await _cache.Get(node.FilePath)).Key;
+        var key = (await _cache.Get(node.FilePath, node.Body)).Key;
         if (!IsInstanceValid(this))
         {
             return;
         }
         _store.SaveSockets(key, node.FilePath, list);
-        _sockets[_selected.FilePath] = (list, true);
+        _sockets[PieceOf(node)] = (list, true);
         SetStatus("builder.sockets_saved");
         ShowSelection();
     }
@@ -910,24 +994,24 @@ public partial class BuilderView : HSplitContainer
         {
             return;
         }
-        var assets = await _cache.Get(_selected.FilePath);
-        var part = FindPart(_selected.FilePath);
         var node = _selected;
+        var assets = await _cache.Get(node.FilePath, node.Body);
+        var part = FindPart(node.FilePath);
         var proposals = await Task.Run(() => SocketFinder.Propose(assets.Working, part?.Type ?? PartType.Other, node.Name));
         if (!IsInstanceValid(this))
         {
             return;
         }
-        _sockets[node.FilePath] = (proposals.Select(p => p.Socket).ToList(), false);
+        _sockets[PieceOf(node)] = (proposals.Select(p => p.Socket).ToList(), false);
         _socketIndex = -1;
         ShowSelection();
     }
 
     private void MarkUnsaved()
     {
-        if (_selected is not null && _sockets.TryGetValue(_selected.FilePath, out var entry))
+        if (_selected is not null && _sockets.TryGetValue(PieceOf(_selected), out var entry))
         {
-            _sockets[_selected.FilePath] = (entry.Sockets, false);
+            _sockets[PieceOf(_selected)] = (entry.Sockets, false);
         }
     }
 
@@ -959,7 +1043,7 @@ public partial class BuilderView : HSplitContainer
         var descendants = Descendants(_selected).ToHashSet();
         foreach (var node in _build.Nodes.Where(n => n != _selected && !descendants.Contains(n)))
         {
-            if (!_sockets.TryGetValue(node.FilePath, out var entry))
+            if (!_sockets.TryGetValue(PieceOf(node), out var entry))
             {
                 continue;
             }
@@ -1028,7 +1112,7 @@ public partial class BuilderView : HSplitContainer
         {
             return;
         }
-        var parentSocket = _sockets.TryGetValue(parent.FilePath, out var pe) ? pe.Sockets.FirstOrDefault(s => s.Kind == a.ParentKind && s.Label == a.ParentLabel) : null;
+        var parentSocket = _sockets.TryGetValue(PieceOf(parent), out var pe) ? pe.Sockets.FirstOrDefault(s => s.Kind == a.ParentKind && s.Label == a.ParentLabel) : null;
         var ownSocket = CurrentSockets()?.FirstOrDefault(s => s.Kind == a.ChildKind && s.Label == a.ChildLabel);
         if (parentSocket is null || ownSocket is null)
         {
@@ -1187,7 +1271,7 @@ public partial class BuilderView : HSplitContainer
         var same = new List<PartBounds>();
         foreach (var other in build.Nodes.Where(n => n != node && FindPart(n.FilePath)?.Model == part.Model).ToList())
         {
-            var otherAssets = await _cache.Get(other.FilePath);
+            var otherAssets = await _cache.Get(other.FilePath, other.Body);
             same.Add(BasePlacement.WorldBounds(otherAssets.Bounds(other.Name), build.WorldTransform(other)));
             // the kit already in the build may be the assembled one (CaptainFinal's body), even when
             // the new part's own folder, full of alternatives, is not
@@ -1245,7 +1329,7 @@ public partial class BuilderView : HSplitContainer
         var targets = new List<(MeshData, System.Numerics.Matrix4x4)>();
         foreach (var n in build.Nodes.ToList())
         {
-            var assets = await _cache.Get(n.FilePath);
+            var assets = await _cache.Get(n.FilePath, n.Body);
             if (n == node)
             {
                 points.AddRange(KitFitter.Sample(assets.Working, build.WorldTransform(n)));
@@ -1292,7 +1376,7 @@ public partial class BuilderView : HSplitContainer
             Socket? parentSocket = null;
             Socket? newOwn = null;
             if (_selected.Attachment is { } a && _selected.ParentId is { } pid && _build.Find(pid) is { } parent
-                && _sockets.TryGetValue(parent.FilePath, out var pe))
+                && _sockets.TryGetValue(PieceOf(parent), out var pe))
             {
                 parentSocket = pe.Sockets.FirstOrDefault(s => s.Kind == a.ParentKind && s.Label == a.ParentLabel);
                 newOwn = sockets.FirstOrDefault(s => s.Kind == a.ChildKind) ?? sockets.FirstOrDefault(s => s.Kind == a.ParentKind);
@@ -1315,7 +1399,7 @@ public partial class BuilderView : HSplitContainer
     }
 
     private List<Socket>? CurrentSocketsOf(BuildNode node) =>
-        _sockets.TryGetValue(node.FilePath, out var entry) ? entry.Sockets : null;
+        _sockets.TryGetValue(PieceOf(node), out var entry) ? entry.Sockets : null;
 
     private float BuildWidth()
     {
@@ -1323,7 +1407,7 @@ public partial class BuilderView : HSplitContainer
         {
             return 0;
         }
-        var bounds = _cache.Get(root.FilePath);
+        var bounds = _cache.Get(root.FilePath, root.Body);
         return bounds.IsCompletedSuccessfully ? bounds.Result.Max.X : 30f;
     }
 
@@ -1337,13 +1421,32 @@ public partial class BuilderView : HSplitContainer
         }
         SetStatus("builder.exporting");
         var settings = _settings();
-        var nodes = _build.Nodes.Select(n => (n.Name, n.FilePath)).ToList();
+        var nodes = _build.Nodes.Select(n => (n.Name, n.FilePath, n.Body)).ToList();
         try
         {
             var layout = await Task.Run(() =>
             {
-                // full-detail meshes in their own print orientation, laid out on plates
-                var parts = nodes.Select(n => (n.Name, MeshFiles.Read(n.FilePath))).ToList();
+                // full-detail meshes in their own print orientation, laid out on plates; a file
+                // with several split parts in the build is read and split once
+                var files = new Dictionary<string, MeshData>(StringComparer.OrdinalIgnoreCase);
+                var splits = new Dictionary<string, IReadOnlyList<MeshData>>(StringComparer.OrdinalIgnoreCase);
+                MeshData Piece(string path, int? body)
+                {
+                    if (!files.TryGetValue(path, out var mesh))
+                    {
+                        files[path] = mesh = MeshFiles.Read(path);
+                    }
+                    if (body is not { } index)
+                    {
+                        return mesh;
+                    }
+                    if (!splits.TryGetValue(path, out var bodies))
+                    {
+                        splits[path] = bodies = MeshSplitter.Split(mesh);
+                    }
+                    return index < bodies.Count ? bodies[index] : throw new FormatException($"{System.IO.Path.GetFileName(path)} has no part {index + 1}");
+                }
+                var parts = nodes.Select(n => (n.Name, Piece(n.FilePath, n.Body))).ToList();
                 return ThreeMfWriter.Write(file, parts, settings.PlateWidthMm, settings.PlateDepthMm);
             });
             SetStatusText(Localization.T("builder.exported", nodes.Count, layout.PlateCount)
@@ -1364,7 +1467,7 @@ public partial class BuilderView : HSplitContainer
         var sockets = new Dictionary<string, IReadOnlyList<Socket>>();
         foreach (var node in _build.Nodes)
         {
-            if (_sockets.TryGetValue(node.FilePath, out var entry) && entry.Saved)
+            if (_sockets.TryGetValue(PieceOf(node), out var entry) && entry.Saved)
             {
                 sockets[node.PartKey] = entry.Sockets;
             }
@@ -1454,9 +1557,10 @@ public partial class BuilderView : HSplitContainer
     }
 
     /// <summary>Finds a part file in the library by its content key (see <see cref="PartLocator"/>).</summary>
+    /// <remarks>A split part's key is its file's key plus the body (<see cref="PartIdentity.ForBody"/>); the file is what moves.</remarks>
     private string? Locate(BuildNode node, IReadOnlyList<string> roots) =>
         PartLocator.Locate(node.PartKey, node.FilePath, roots,
-            _catalog().Parts.SelectMany(p => p.Files).Select(f => (f.Path, f.SizeBytes)), _cache.KeyOf);
+            _catalog().Parts.SelectMany(p => p.Files).Select(f => (f.Path, f.SizeBytes)), path => PartIdentity.ForBody(_cache.KeyOf(path), node.Body));
 
     // ---------- viewport input ----------
 
@@ -1620,6 +1724,9 @@ public partial class BuilderView : HSplitContainer
     }
 
     private PartEntry? FindPart(string path) => _catalog().FindPart(path);
+
+    /// <summary>The node's file, or the split part of it it shows: what its mesh and sockets belong to.</summary>
+    private static string PieceOf(BuildNode node) => PartCache.PieceKey(node.FilePath, node.Body);
 
     private void SetStatus(string key) => SetStatusText(Localization.T(key));
 

@@ -11,6 +11,12 @@ public static class PartIdentity
 {
     private const int SampleBytes = 1 << 20;
 
+    /// <summary>
+    /// The key of one split part of a file (see <see cref="Mesh.MeshSplitter"/>): the file's key plus
+    /// the body index, so sockets and regions are kept per piece. Null is the whole file: its own key.
+    /// </summary>
+    public static string ForBody(string fileKey, int? body) => body is { } index ? $"{fileKey}:{index}" : fileKey;
+
     public static string Compute(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);

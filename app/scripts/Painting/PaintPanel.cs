@@ -805,7 +805,7 @@ public partial class PaintPanel : ScrollContainer
         {
             _decals.AddItem($"{decal.Image[..Math.Min(8, decal.Image.Length)]}…  ·  {decal.Size:0.#} mm");
         }
-        if (node is null || _region < 0 || !_parts.TryGetValue(node.FilePath, out var task) || !task.IsCompletedSuccessfully
+        if (node is null || _region < 0 || !_parts.TryGetValue(PartCache.PieceKey(node.FilePath, node.Body), out var task) || !task.IsCompletedSuccessfully
             || _region >= task.Result.Regions.Regions.Count)
         {
             _regionLabel.Text = "–";
@@ -854,14 +854,14 @@ public partial class PaintPanel : ScrollContainer
         _scene.SetPaint(node.Id, display, metal, decals, highlight >= 0);
     }
 
-    /// <summary>Regions and the display-to-working map of a part file, computed off the main thread once.</summary>
+    /// <summary>Regions and the display-to-working map of a part file (or split part), computed off the main thread once.</summary>
     private async Task<PaintPart?> PartFor(BuildNode node)
     {
-        var path = node.FilePath;
-        if (!_parts.TryGetValue(path, out var task) || task.IsFaulted)
+        var piece = PartCache.PieceKey(node.FilePath, node.Body);
+        if (!_parts.TryGetValue(piece, out var task) || task.IsFaulted)
         {
             var type = TypeOf(node);
-            _parts[path] = task = Load(path, type);
+            _parts[piece] = task = Load(node.FilePath, node.Body, type);
         }
         try
         {
@@ -874,9 +874,9 @@ public partial class PaintPanel : ScrollContainer
         }
     }
 
-    private async Task<PaintPart> Load(string path, PartType type)
+    private async Task<PaintPart> Load(string path, int? body, PartType type)
     {
-        var assets = await _cache.Get(path);
+        var assets = await _cache.Get(path, body);
         var saved = _store.GetRegions(assets.Key);
         return await Task.Run(() =>
         {

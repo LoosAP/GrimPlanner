@@ -124,7 +124,7 @@ public partial class Main : Control
 
     /// <summary>
     /// Developer aid for docs and checks without a desktop screenshot tool:
-    /// "-- --capture shot.png 4000 [--select 3] [--build-model "Name" [--loadout "Sub"] | --open-build "Saved name"] [--paint]
+    /// "-- --capture shot.png 4000 [--select 3] [--build-model "Name" [--loadout "Sub"] | --open-build "Saved name"] [--paint] [--split "Part"]
     /// [--timeout 120]" waits for the scan, optionally selects a result or opens a model or a saved
     /// build in the builder, waits the given milliseconds, saves the window as PNG and quits.
     /// </summary>
@@ -170,6 +170,7 @@ public partial class Main : Control
                 await ToSignal(GetTree().CreateTimer(milliseconds / 2000.0), SceneTreeTimer.SignalName.Timeout);
                 _builder.SlideDemo(OS.GetCmdlineUserArgs()[slide + 1], OS.GetCmdlineUserArgs()[slide + 2]);
             }
+            await SplitLater(milliseconds);
         }
         if (buildModel is not null && _builder is not null && _catalog.Models.FirstOrDefault(m => m.Name == buildModel) is { } model)
         {
@@ -194,6 +195,7 @@ public partial class Main : Control
                 await ToSignal(GetTree().CreateTimer(milliseconds / 2000.0), SceneTreeTimer.SignalName.Timeout);
                 _builder.AddPartByName(addPart);
             }
+            await SplitLater(milliseconds);
         }
         await ToSignal(GetTree().CreateTimer(milliseconds / 1000.0), SceneTreeTimer.SignalName.Timeout);
         if (_renderTo is not null && _builder is not null)
@@ -205,6 +207,17 @@ public partial class Main : Control
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GetViewport().GetTexture().GetImage().SavePng(path);
         GetTree().Quit();
+    }
+
+    /// <summary>Developer aid (--split "part" with --capture): splits a part of the open build halfway through the wait.</summary>
+    private async Task SplitLater(int milliseconds)
+    {
+        var split = Array.IndexOf(OS.GetCmdlineUserArgs(), "--split");
+        if (split >= 0 && split + 1 < OS.GetCmdlineUserArgs().Length && _builder is not null)
+        {
+            await ToSignal(GetTree().CreateTimer(milliseconds / 2000.0), SceneTreeTimer.SignalName.Timeout);
+            _builder.SplitDemo(OS.GetCmdlineUserArgs()[split + 1]);
+        }
     }
 
     private void BuildUi()

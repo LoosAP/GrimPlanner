@@ -14,6 +14,8 @@ public sealed class BuildNode
     public required string PartKey { get; set; }
     /// <summary>Where the file was last seen; used to find it again, the key decides identity.</summary>
     public required string FilePath { get; set; }
+    /// <summary>Which split part of the file this node shows (see <see cref="Mesh.MeshSplitter"/>); null is the whole file.</summary>
+    public int? Body { get; set; }
     public string Name { get; set; } = string.Empty;
     public Guid? ParentId { get; set; }
     /// <summary>The parent socket this node is snapped to, if any (otherwise placed freely).</summary>
@@ -133,12 +135,13 @@ public sealed class Build
     /// snaps to the same parent socket with its own socket of the same kind; children keep their
     /// place in the build.
     /// </summary>
-    public void Swap(BuildNode node, string partKey, string filePath, string name, Socket? parentSocket = null, Socket? newChildSocket = null)
+    public void Swap(BuildNode node, string partKey, string filePath, string name, Socket? parentSocket = null, Socket? newChildSocket = null, int? body = null)
     {
         var childWorld = Children(node).ToDictionary(c => c, WorldTransform);
         node.PartKey = partKey;
         node.FilePath = filePath;
         node.Name = name;
+        node.Body = body;
         if (node.Attachment is { Loose: true })
         {
             node.Attachment = null; // a loose joint was seated for the old part, not the new one
@@ -154,6 +157,61 @@ public sealed class Build
             child.Attachment = null; // the old part's sockets are gone
         }
         Touch();
+    }
+
+    /// <summary>
+    /// Replaces a whole-file node by one node per split part of its file (Body 0 .. count-1), in
+    /// its place in the part list. The pieces keep the node's parent and its place in the build
+    /// (a split part keeps the file's coordinates, so they stay exactly where they were in the
+    /// file) but not its snap, which used the whole file's sockets. Its children hang from the
+    /// first piece and stay where they are.
+    /// </summary>
+    /// <returns>The pieces in body order.</returns>
+    public IReadOnlyList<BuildNode> Split(BuildNode node, int count)
+    {
+        if (node.Body is not null)
+        {
+            throw new InvalidOperationException("only a whole file can be split");
+        }
+        if (count < 2)
+        {
+            throw new ArgumentOutOfRangeException(nameof(count), "a split makes at least two pieces");
+        }
+        var index = Nodes.IndexOf(node);
+        if (index < 0)
+        {
+            throw new InvalidOperationException("the node is not in this build");
+        }
+        var world = WorldTransform(node);
+        var childWorld = Children(node).ToDictionary(c => c, WorldTransform);
+        var pieces = Enumerable.Range(0, count).Select(body => new BuildNode
+        {
+            PartKey = PartIdentity.ForBody(node.PartKey, body),
+            FilePath = node.FilePath,
+            Body = body,
+            Name = $"{node.Name} · {body + 1}",
+            ParentId = node.ParentId,
+            LocalTransform = node.LocalTransform,
+        }).ToList();
+        Nodes.RemoveAt(index);
+        Nodes.InsertRange(index, pieces);
+        if (node.ParentId is null)
+        {
+            // splitting the root: the first piece is the new root, the others hang from it
+            foreach (var piece in pieces.Skip(1))
+            {
+                piece.ParentId = pieces[0].Id;
+                piece.LocalTransform = ToLocal(world, pieces[0].Id);
+            }
+        }
+        foreach (var (child, childAt) in childWorld)
+        {
+            child.ParentId = pieces[0].Id;
+            child.Attachment = null; // the whole file's sockets are gone
+            child.LocalTransform = ToLocal(childAt, child.ParentId);
+        }
+        Touch();
+        return pieces;
     }
 
     /// <summary>Removes a node; its children move up to its parent and stay where they are.</summary>

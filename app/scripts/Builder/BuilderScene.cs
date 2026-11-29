@@ -63,9 +63,9 @@ public partial class BuilderScene : StudioScene
         }
         // start every load first, then wait for them: parts load in parallel
         var pending = build.Nodes
-            .Where(n => !_warned.Contains(n.FilePath))
-            .Where(n => !(_assets.TryGetValue(n.Id, out var known) && string.Equals(known.Path, n.FilePath, StringComparison.OrdinalIgnoreCase)))
-            .Select(n => (Node: n, Load: cache.Get(n.FilePath)))
+            .Where(n => !_warned.Contains(PartCache.PieceKey(n.FilePath, n.Body)))
+            .Where(n => !(_assets.TryGetValue(n.Id, out var known) && string.Equals(known.Piece, PartCache.PieceKey(n.FilePath, n.Body), StringComparison.OrdinalIgnoreCase)))
+            .Select(n => (Node: n, Load: cache.Get(n.FilePath, n.Body)))
             .ToList();
         foreach (var (node, load) in pending)
         {
@@ -80,11 +80,11 @@ public partial class BuilderScene : StudioScene
                 {
                     continue;
                 }
-                if (!_meshes.TryGetValue(assets.Path, out var mesh))
+                if (!_meshes.TryGetValue(assets.Piece, out var mesh))
                 {
-                    _meshes[assets.Path] = mesh = assets.Display.ToArrayMesh();
+                    _meshes[assets.Piece] = mesh = assets.Display.ToArrayMesh();
                 }
-                if (_assets.TryGetValue(node.Id, out var old) && !string.Equals(old.Path, assets.Path, StringComparison.OrdinalIgnoreCase))
+                if (_assets.TryGetValue(node.Id, out var old) && !string.Equals(old.Piece, assets.Piece, StringComparison.OrdinalIgnoreCase))
                 {
                     _painted.Remove(node.Id); // a swapped part: its old paint doesn't fit the new mesh
                 }
@@ -94,7 +94,7 @@ public partial class BuilderScene : StudioScene
             }
             catch (Exception error)
             {
-                if (_warned.Add(node.FilePath))
+                if (_warned.Add(PartCache.PieceKey(node.FilePath, node.Body)))
                 {
                     GD.PushWarning($"Part failed to load: {node.FilePath}: {error.Message}");
                 }
@@ -191,7 +191,7 @@ public partial class BuilderScene : StudioScene
             instance.MaterialOverride = painted.Material;
             return;
         }
-        if (_assets.TryGetValue(id, out var assets) && _meshes.TryGetValue(assets.Path, out var mesh))
+        if (_assets.TryGetValue(id, out var assets) && _meshes.TryGetValue(assets.Piece, out var mesh))
         {
             instance.Mesh = mesh;
         }

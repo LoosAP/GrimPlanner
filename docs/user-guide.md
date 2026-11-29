@@ -54,6 +54,10 @@ Press **Build** on a model, or switch to the **Builder** tab.
   from the build.
 - **Put on base:** add a base (a part of type Base) and press it: the base goes under the feet, its top at the
   figure's lowest point.
+- **Split:** some files hold a whole print plate (five helmets in one file). Select such a part and press
+  **Split**: it becomes one part per piece, each where it lay in the file, named "· 1", "· 2" … from left to
+  right. A figure made of many touching pieces stays one part, and the button is off for a file with only one
+  part. Each piece keeps its own sockets and paint regions; the whole file stays in the picker.
 - **Sockets of this part:** the discs on the selected part. Proposals are shown until you **Save** them for
   that part. Where a joint has no flat face (a ball joint at the neck or waist, a wrist without a cut), an
   *estimated* socket sits at the centre of the top or bottom of the part. Change a socket's **Kind**, **Delete** it, or press **Add** and click on the part to place one

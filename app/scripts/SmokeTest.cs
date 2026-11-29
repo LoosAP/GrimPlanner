@@ -116,6 +116,14 @@ public static class SmokeTest
             var layout = ThreeMfWriter.Write(plate, build.Nodes.Select(n => (n.Name, MeshFiles.Read(n.FilePath))).ToList());
             Check(layout.PlateCount == 1 && MeshFiles.Read(plate).TriangleCount == 8, "3MF export");
 
+            // splitting a plate of parts: two separate boxes are two pieces, and a piece survives a unit file
+            var twoBoxes = TwoBoxes();
+            Check(MeshSplitter.CountBodies(twoBoxes) == 2 && MeshSplitter.Body(twoBoxes, 1).Bounds().Min.X > 10, "mesh split");
+            var pieces = build.Split(swordNode, 2);
+            var unit = KitbashJson.ReadUnit(KitbashJson.WriteUnit(build, new Dictionary<string, IReadOnlyList<Socket>>()));
+            var piece = unit.Build.Find(pieces[1].Id);
+            Check(piece?.Body == 1 && piece.PartKey == PartIdentity.ForBody(cache.KeyOf(sword), 1), "split part round trip");
+
             foreach (var language in Localization.Languages)
             {
                 Localization.Use(language);
@@ -178,6 +186,26 @@ public static class SmokeTest
         {
             throw new InvalidOperationException(message);
         }
+    }
+
+    /// <summary>Two closed 10 mm boxes 10 mm apart, in one mesh.</summary>
+    private static MeshData TwoBoxes()
+    {
+        var vertices = new List<System.Numerics.Vector3>();
+        var indices = new List<int>();
+        foreach (var x in new[] { 0f, 20f })
+        {
+            var first = vertices.Count;
+            for (var corner = 0; corner < 8; corner++)
+            {
+                vertices.Add(new System.Numerics.Vector3(x + (corner & 1) * 10, (corner >> 1 & 1) * 10, (corner >> 2) * 10));
+            }
+            foreach (var (a, b, c, d) in new[] { (0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5) })
+            {
+                indices.AddRange(new[] { first + a, first + b, first + c, first + a, first + c, first + d });
+            }
+        }
+        return new MeshData(vertices.ToArray(), indices.ToArray());
     }
 
     private static void WriteStl(string path)
