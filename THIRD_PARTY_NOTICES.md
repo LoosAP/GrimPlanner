@@ -319,5 +319,14 @@ SOFTWARE.
 ## Data the user downloads
 
 GrimPlanner bundles no game rules, artwork or logos. Decal images the user imports stay on the user's
-machine under their own terms. A later version will let the user download community game data; it also stays
-on the user's machine under its own licence.
+machine under their own terms.
+
+Game data is downloaded or imported by the user and stays on the user's machine under its own licence. The
+default download source is [40kdc-data](https://github.com/wn-mitch/40kdc-data) by Alpaca Software and the
+40kdc community contributors: stat lines, points and its own plain-English ability summaries for Warhammer
+40,000 (11th edition). The project publishes its data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+(its LICENSE-DATA); its README names `data/enrichment/` for that licence and does not separately name the
+BattleScribe export the app downloads. GrimPlanner does not redistribute the data: the user downloads it, the
+app reads it unchanged and shows "Powered by 40kdc-data" with a link to https://40kdc.alpacasoft.dev, as the
+project asks of applications built on its data. Warhammer 40,000 is a trademark of Games Workshop Limited;
+neither GrimPlanner nor 40kdc-data is affiliated with Games Workshop.

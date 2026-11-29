@@ -15,6 +15,9 @@ public static class AppPaths
     /// <summary>Sockets per part and saved builds (SQLite).</summary>
     public static string KitbashDatabase => System.IO.Path.Combine(UserData, "kitbash.db");
 
+    /// <summary>Downloaded and imported game data (BattleScribe .gst/.cat files), one folder per source.</summary>
+    public static string GameDataFolder => System.IO.Path.Combine(UserData, "gamedata");
+
     /// <summary>Images the user imported as decals (copied here, referenced by file name).</summary>
     public static string DecalFolder => System.IO.Path.Combine(UserData, "decals");
 

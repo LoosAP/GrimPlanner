@@ -36,8 +36,12 @@ app/ (Godot)                                src/GrimPlanner.Core/
    ├─ PaintList     paints with swatches     Painting/Paint, PaintCatalog  bundled + user paints
    ├─ SchemeDialogs scheme editor, own paint Painting/ChapterScheme  role → base/shade/layer/highlight
    └─ PaintShader   vertex colours + decals  Painting/RegionFinder   regions from creases, role guesses
-                                             Painting/Painter, VertexGrid  colours per vertex, nearest vertex
-                                             Painting/PaintGuide     what to paint how
+  Army/                                      Painting/Painter, VertexGrid  colours per vertex, nearest vertex
+   ├─ ArmyView      lists, datasheets, unit  Painting/PaintGuide     what to paint how
+   ├─ GameDataDialog download / import       Army/GameDataFiles      safe .gst/.cat(z) reading
+   └─ GameDataService https download, folders Army/CatalogueResolver catalogue → datasheets
+                                             Army/ArmyList, ArmyCheck  lists, points, warnings
+                                             Army/GameDataImport     zip/folder import with caps
 ```
 
 ## Flows
@@ -105,15 +109,40 @@ renderer has no decal nodes). The bundled paints come from the MIT-licensed mini
 (`scripts/import_paints.py`); chapter schemes are `Painting/schemes.json`, where each chapter lists only what
 differs from the default scheme.
 
+**Army planning.** Game data stays in BattleScribe's XML format on disk (`gamedata/downloaded`,
+`gamedata/imported/<name>`). `GameDataFiles` reads only the root element to list systems and catalogues;
+DTDs and external entities are refused and sizes are capped (zipped files are copied out with a hard cap).
+When a list opens, `CatalogueResolver` loads its catalogue, the catalogues it links to and the game system,
+indexes every entry, group, profile and rule by id, and walks the units offered at the root (including roots
+imported from linked catalogues).
+
+- *Points* are worked out for every unit size: the cost of the type named "pts", then each points
+  modifier in order (set, increment, decrement, repeats per so many models) whose conditions hold. A
+  condition is evaluated when it is about the unit's number of models or about the army's catalogue ("the
+  primary catalogue is X", true for the army's catalogue and those it imports), so allied units cost what
+  they cost in that army; conditions about the rest of the roster count as not met.
+- *Sizes* run from the model lines' min/max, clamped by the bounds of the group the models are chosen in;
+  the sizes offered are where the price changes (a change written as "previous size + 1" stands for the top
+  of its band: 10 or 20 Necron Warriors).
+- *Wargear* groups with their defaults, profiles by type (Unit, weapons, abilities) and selection limits
+  per force or roster. Entries marked hidden are left out; "hidden" modifiers whose conditions are only
+  about the unit's own categories or entry are evaluated (enhancements appear on characters only).
+- *Hostile data:* XML deeper than 64 levels is refused before it is parsed; condition nesting is capped;
+  each placement is walked once per model and a unit gets at most 20,000 visits, so links that fan out or
+  loop can't make loading slow. The Ultramarines catalogue of the 40kdc export (132 datasheets, with
+the Space Marines catalogue it links to) resolves in about 0.2 s. `ArmyCheck` prices a list and produces
+warnings; lists and model-to-datasheet links are rows in `kitbash.db` (schema 3).
+
 ## Testing
 
 - `tests/GrimPlanner.Core.Tests`: unit tests for all Core logic, with generated STL files.
 - `godot --headless --path app -- --smoke-test`: builds a temporary library, scans, searches, loads a mesh
   into Godot, starts and snaps a build, saves and reloads it through SQLite, exports a 3MF, paints the build
-  from its chapter scheme (bundled paints and schemes, regions, the paint shader) and checks both
-  translations. CI runs it on all three operating systems and again with the exported Linux build.
+  from its chapter scheme (bundled paints and schemes, regions, the paint shader), imports a small game
+  system, prices and checks an army list and keeps it in SQLite, and checks both translations. CI runs it on all three operating systems and again with the exported Linux build.
 - `godot --path app -- --capture shot.png 4000 --select 2`: starts the app on the configured library,
   selects a result, saves a screenshot and quits. With `--build-model "Name"` it opens that model in the
   builder, and `--add-part "Part"` then adds a part of the model; `--paint` opens paint mode and
-  `--paint-demo` then clicks a region, fills one and brushes a stroke. A developer aid for checking the UI
-  without clicking.
+  `--paint-demo` then clicks a region, fills one, brushes a stroke and places a decal; `--army-demo
+  "Ultramarines"` opens the army tab with a small list for that catalogue. A developer aid for checking the
+  UI without clicking.

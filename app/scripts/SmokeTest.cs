@@ -1,6 +1,8 @@
+using GrimPlanner.App.Army;
 using GrimPlanner.App.Builder;
 using GrimPlanner.App.Services;
 using GrimPlanner.App.Viewer;
+using GrimPlanner.Core.Army;
 using GrimPlanner.Core.Kitbash;
 using GrimPlanner.Core.Library;
 using GrimPlanner.Core.Mesh;
@@ -14,8 +16,9 @@ namespace GrimPlanner.App;
 /// Headless end-to-end check used by CI on every OS: builds a tiny library in a temp folder,
 /// scans it, searches it, loads a mesh into a Godot ArrayMesh, starts a build, saves and reloads
 /// it through SQLite (proving the native library ships with the export), exports a 3MF, paints the
-/// build from a chapter scheme (bundled paint and scheme data, regions, the paint shader) and
-/// checks the translations.
+/// build from a chapter scheme (bundled paint and scheme data, regions, the paint shader), imports a
+/// small game system, resolves an army, prices and checks a list and keeps it in SQLite, and checks
+/// the translations.
 /// Run: godot --headless --path app -- --smoke-test   (exit code 0 = passed)
 /// </summary>
 public static class SmokeTest
@@ -74,6 +77,25 @@ public static class SmokeTest
                 var material = GrimPlanner.App.Painting.PaintShader.Material();
                 Check(painted.GetSurfaceCount() == 1 && material.Shader.Code.Contains("decal_u"), "painted mesh and shader");
                 Check(PaintGuide.For(build, _ => regions, scheme).Count > 0, "painting guide");
+
+                // army: import a zipped game system, resolve a catalogue, price and check a list
+                var zip = System.IO.Path.Combine(root, "data.zip");
+                using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+                {
+                    WriteEntry(archive, "Game.gst", SmokeGameSystem);
+                    WriteEntry(archive, "Army.cat", SmokeCatalogue);
+                }
+                var imported = GameDataService.Import(zip, System.IO.Path.Combine(root, "gamedata"));
+                var files = GameDataService.Files(System.IO.Path.Combine(root, "gamedata"));
+                Check(imported == 2 && files.Count == 2, $"game data import ({imported} files, {files.Count} found)");
+                var army = CatalogueResolver.Resolve(files, "smoke-cat");
+                var list = new ArmyList { Name = "Smoke", CatalogueId = army.CatalogueId, CatalogueName = army.CatalogueName, PointsLimit = army.DefaultPointsLimit };
+                var squad = list.Add(army.Datasheets.Single());
+                squad.Models = 10;
+                var report = ArmyCheck.Check(list, army);
+                Check(report.Points == 200 && report.Warnings.Count == 0, $"army points {report.Points}, {report.Warnings.Count} warnings");
+                store.SaveArmyList(list);
+                Check(store.GetArmyList(list.Id)?.Units.Single().Models == 10, "army list round trip");
             }
             var plate = System.IO.Path.Combine(root, "plate.3mf");
             var layout = ThreeMfWriter.Write(plate, build.Nodes.Select(n => (n.Name, MeshFiles.Read(n.FilePath))).ToList());
@@ -103,6 +125,36 @@ public static class SmokeTest
             {
             }
         }
+    }
+
+    private const string SmokeGameSystem = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <gameSystem xmlns="http://www.battlescribe.net/schema/gameSystemSchema" id="smoke-sys" name="Smoke Game" revision="1">
+          <costTypes><costType id="pts" name="pts"/></costTypes>
+        </gameSystem>
+        """;
+
+    private const string SmokeCatalogue = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <catalogue xmlns="http://www.battlescribe.net/schema/catalogueSchema" id="smoke-cat" name="Smoke Army" gameSystemId="smoke-sys" revision="1">
+          <selectionEntries>
+            <selectionEntry id="squad" name="Smoke Squad" type="unit">
+              <modifiers><modifier field="pts" type="set" value="200"><conditions><condition childId="model" field="selections" scope="squad" type="atLeast" value="10"/></conditions></modifier></modifiers>
+              <selectionEntries>
+                <selectionEntry id="trooper" name="Trooper" type="model">
+                  <constraints><constraint id="a" field="selections" scope="parent" type="min" value="5"/><constraint id="b" field="selections" scope="parent" type="max" value="10"/></constraints>
+                </selectionEntry>
+              </selectionEntries>
+              <costs><cost name="pts" typeId="pts" value="100"/></costs>
+            </selectionEntry>
+          </selectionEntries>
+        </catalogue>
+        """;
+
+    private static void WriteEntry(System.IO.Compression.ZipArchive archive, string name, string text)
+    {
+        using var writer = new System.IO.StreamWriter(archive.CreateEntry(name).Open());
+        writer.Write(text);
     }
 
     private static void Check(bool condition, string message)

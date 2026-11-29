@@ -50,13 +50,25 @@ After v0.3 has opened the builder database, v0.2 can no longer open it (newer sc
 borders follow the reduced working mesh, so they are soft on full-detail previews. Paint colours are the
 dataset's approximations. Decal images are not included in exported unit files.
 
-## v0.4: Army planning
+## v0.4: Army planning (done)
 
-- Game system chosen per army: Warhammer 40,000 (10th), Horus Heresy, Kill Team.
-- Unit data from BSData, downloaded and updated from inside the app.
-- Lists with points; warnings (not blocks) for invalid lists and for models whose built loadout doesn't
-  match the datasheet.
-- Named Characters linked to a datasheet of your choice (they are fan characters).
+- Game data in BattleScribe's format (`.gst`/`.cat`, plain or zipped). BSData's repositories were taken down
+  in November 2026 after a DMCA notice, so the default source is the community 40kdc-data export for
+  Warhammer 40,000, 11th edition (stat lines, points and its own ability summaries), downloaded and updated
+  from inside the app and credited as "Powered by 40kdc-data". Other systems (Horus Heresy, Kill Team, ...) work by importing a folder or
+  zip of their files.
+- Lists per catalogue with points by unit size and wargear; datasheets with stats, weapons and abilities.
+- Warnings, never blocks: over the points limit, a unit size the datasheet doesn't list, a unit taken more
+  often than allowed, a unit no longer in the data, and a linked build whose weapons don't match the chosen
+  wargear.
+- Library models (named characters too) linked to a datasheet; the link is remembered and suggested again.
+- Army planning can be switched off in Settings.
+
+Known limits: points are worked out per unit size from the data's points modifiers whose conditions are
+about the unit's size or the army's catalogue (allied units cost what they cost in that army); conditions
+about the rest of the roster are not evaluated. Neither are detachments, enhancement restrictions by
+detachment, leader attachments and limits that change with other choices. Wargear is chosen per unit, not per model. The loadout check compares weapon
+words in part names with the wargear names, so it is a hint.
 
 ## v0.5: Extras (each optional)
 

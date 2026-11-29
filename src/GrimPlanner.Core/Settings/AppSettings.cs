@@ -34,6 +34,10 @@ public sealed class AppSettings
     public bool BuilderEnabled { get; set; } = true;
     /// <summary>Painting inside the builder (schemes, regions, brush, decals); needs the builder.</summary>
     public bool PaintingEnabled { get; set; } = true;
+    /// <summary>The army tab (lists, points, datasheets); switched off it disappears.</summary>
+    public bool ArmyEnabled { get; set; } = true;
+    /// <summary>Where game data is downloaded from (a zip of .gst/.cat files); empty = the default source.</summary>
+    public string GameDataUrl { get; set; } = string.Empty;
     /// <summary>Printer plate size for 3MF export, in millimetres.</summary>
     public int PlateWidthMm { get; set; } = 256;
     public int PlateDepthMm { get; set; } = 256;
@@ -91,6 +95,7 @@ public sealed class AppSettings
     {
         LibraryRoots ??= new();
         Language ??= "en";
+        GameDataUrl ??= string.Empty;
         LibraryRoots = LibraryRoots.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         ReducedTriangles = Math.Clamp(ReducedTriangles, 5_000, 5_000_000);
         ThumbnailTriangles = Math.Clamp(ThumbnailTriangles, 2_000, 500_000);

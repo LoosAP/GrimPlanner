@@ -2,12 +2,12 @@
 
 A desktop app for people who print their own tabletop miniatures. Point it at your STL folders and it
 turns them into a searchable library: every model and every bit, sorted by chapter, faction and part type,
-with thumbnails and a 3D preview, lets you assemble kitbashed models from those bits and paint them
-virtually in chapter colours. A later version adds army planning.
+with thumbnails and a 3D preview, lets you assemble kitbashed models from those bits, paint them
+virtually in chapter colours and plan armies with points.
 
 GrimPlanner never changes, moves or deletes your model files. It only reads them.
 
-**Status:** early development, version 0.3 (library, search, 3D preview, assembly, painting). See the [roadmap](docs/roadmap.md).
+**Status:** early development, version 0.4 (library, search, 3D preview, assembly, painting, army planning). See the [roadmap](docs/roadmap.md).
 
 ## What it does today
 
@@ -31,6 +31,12 @@ GrimPlanner never changes, moves or deletes your model files. It only reads them
   by hand, switch auto-paint off for single parts, put your own images on pauldrons as decals, and get a
   painting guide (base, shade, layer, highlight per role). Over 3,000 Citadel, Vallejo, The Army Painter and
   AK Interactive paints are built in, and you can add your own.
+- Army planning: lists with points for any game system in BattleScribe's data format. The app downloads the
+  community 40kdc-data export for Warhammer 40,000 (11th edition) when you ask, or imports `.gst`/`.cat`
+  files you have (Horus Heresy, Kill Team, ...). Datasheets with stats, weapons and abilities; unit sizes and
+  wargear; warnings, never blocks, for the points limit, unit sizes, how often a unit is taken, and a linked
+  build whose weapons don't match the chosen wargear. Library models (named characters too) can stand for a
+  datasheet.
 - English and Hungarian interface.
 - Windows, Linux and macOS.
 
@@ -64,4 +70,5 @@ noncommercial purpose (personal, hobby, research, education, charities). Commerc
 licence from the author. Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 GrimPlanner is an unofficial fan project. It is not affiliated with or endorsed by Games Workshop, and it
-ships no Games Workshop artwork or rules text. Game data is downloaded by the user from community sources.
+ships no Games Workshop artwork or rules text. Game data is downloaded by the user, on request, from
+community sources.

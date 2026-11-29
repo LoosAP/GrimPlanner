@@ -84,6 +84,25 @@ In the builder, switch the drop-down left of the build name from **Assemble** to
 The preview shows each region's base coat. Metal paints are shaded as metal; shades and highlights appear only
 in the guide.
 
+## Army
+
+The **Army** tab plans lists.
+
+- **Game data…** first: **Download** fetches the zip at the source address, by default the community
+  40kdc-data export for Warhammer 40,000 (11th edition) ("Powered by 40kdc-data" links to its site). **Import folder…** / **Import zip…** take `.gst` and
+  `.cat` files you already have (another game system, or a newer export); each import keeps its own folder,
+  and importing the same folder again replaces it. Downloading again updates the data.
+- **New** starts a list; pick the army (catalogue) and the points limit next to the name. **Save** keeps it.
+- **Datasheets:** search by name or keyword (Battleline, Character, ...); the text below shows points by
+  unit size, stats, weapons and abilities. **Add** puts the unit in the list at its smallest size with its
+  default wargear.
+- **Selected unit:** unit size, wargear choices, the **Library model** that stands for it (pick a named
+  character for its datasheet; the link is remembered and suggested next time), a saved **Build**, notes.
+  **Duplicate** copies the unit, **Remove unit** takes it out.
+- Warnings list what is off: points over the limit, a unit size the datasheet doesn't have, a unit taken more
+  often than allowed, a unit no longer in the data, and a linked build whose weapons differ from the chosen
+  wargear (compared by weapon words in the part names, so treat it as a hint). Nothing is ever blocked.
+
 ## Settings
 
 | Setting | Effect |
@@ -95,10 +114,11 @@ in the guide.
 | Thumbnail cache limit | Disk space for thumbnails; oldest ones are removed first. |
 | Builder | Switches the assembly feature on or off; off, its tab and buttons disappear. |
 | Painting | Switches paint mode in the builder on or off. |
+| Army planning | Switches the army tab on or off. |
 | Printer plate width / depth | Plate size used by 3MF export. |
 
 Settings, the thumbnail cache, the builder database (`kitbash.db`: sockets, builds, region roles, your
-schemes and paints), imported decal images (`decals/`) and an optional `layout.json` are kept in the app's
-data folder
+schemes and paints, army lists), imported decal images (`decals/`), game data (`gamedata/`) and an optional
+`layout.json` are kept in the app's data folder
 (`%APPDATA%\GrimPlanner` on Windows, `~/.local/share/GrimPlanner` on Linux,
 `~/Library/Application Support/GrimPlanner` on macOS).

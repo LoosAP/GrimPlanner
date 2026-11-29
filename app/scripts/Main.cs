@@ -1,3 +1,4 @@
+using GrimPlanner.App.Army;
 using GrimPlanner.App.Builder;
 using GrimPlanner.App.Services;
 using GrimPlanner.App.Ui;
@@ -43,8 +44,10 @@ public partial class Main : Control
     private string? _storeError;
     private PartCache _partCache = null!;
     private BuilderView? _builder;
+    private ArmyView? _army;
     private TabBar? _view;
     private bool _inBuilder;
+    private bool _inArmy;
 
     public override void _Ready()
     {
@@ -71,6 +74,8 @@ public partial class Main : Control
             var index = select >= 0 && select + 1 < userArgs.Length && int.TryParse(userArgs[select + 1], out var i) ? i : -1;
             var build = Array.IndexOf(userArgs, "--build-model");
             var buildModel = build >= 0 && build + 1 < userArgs.Length ? userArgs[build + 1] : null;
+            var armyDemo = Array.IndexOf(userArgs, "--army-demo");
+            _armyDemo = armyDemo >= 0 && armyDemo + 1 < userArgs.Length ? userArgs[armyDemo + 1] : null;
             var add = Array.IndexOf(userArgs, "--add-part");
             var addPart = add >= 0 && add + 1 < userArgs.Length ? userArgs[add + 1] : null;
             CaptureLater(userArgs[capture + 1], int.Parse(userArgs[capture + 2]), index, buildModel, addPart, userArgs.Contains("--paint"));
@@ -83,10 +88,12 @@ public partial class Main : Control
 
     private bool BuilderAvailable => _settings.BuilderEnabled && _store is not null;
 
-    /// <summary>The builder database is opened only while the builder is switched on.</summary>
+    private bool ArmyAvailable => _settings.ArmyEnabled && _store is not null;
+
+    /// <summary>The database (builds, paint, army lists) is opened only while the builder or the army tab is on.</summary>
     private void OpenStoreIfNeeded()
     {
-        if (!_settings.BuilderEnabled || _store is not null)
+        if (!(_settings.BuilderEnabled || _settings.ArmyEnabled) || _store is not null)
         {
             return;
         }
@@ -107,11 +114,20 @@ public partial class Main : Control
     /// optionally selects a result or opens a model in the builder, waits the given milliseconds,
     /// saves the window as PNG and quits.
     /// </summary>
+    private string? _armyDemo;
+
     private async void CaptureLater(string path, int milliseconds, int selectIndex, string? buildModel, string? addPart, bool paint)
     {
         while (_catalog.Models.Count == 0 && _settings.LibraryRoots.Count > 0)
         {
             await ToSignal(GetTree().CreateTimer(0.2), SceneTreeTimer.SignalName.Timeout);
+        }
+        if (_armyDemo is not null && _army is not null && _view is not null)
+        {
+            _inArmy = true;
+            _view.CurrentTab = ArmyTab;
+            UpdateEmptyState();
+            _army.Demo(_armyDemo);
         }
         if (selectIndex >= 0)
         {
@@ -184,6 +200,19 @@ public partial class Main : Control
             _builder.Restore(carried); // a language change keeps the build being edited
             layout.AddChild(_builder);
         }
+        var carriedList = _army?.CurrentList;
+        _army = null;
+        if (ArmyAvailable)
+        {
+            _army = new ArmyView();
+            _army.Setup(_store!, () => _catalog, () => _settings, url =>
+            {
+                _settings.GameDataUrl = url;
+                SaveSettings();
+            });
+            _army.Restore(carriedList); // a language change keeps the list being edited
+            layout.AddChild(_army);
+        }
 
         _emptyState = BuildEmptyState();
         layout.AddChild(_emptyState);
@@ -233,15 +262,23 @@ public partial class Main : Control
         row.AddChild(new VSeparator());
 
         _view = null;
-        if (BuilderAvailable)
+        if (BuilderAvailable || ArmyAvailable)
         {
             _view = new TabBar { ClipTabs = false };
             _view.AddTab(Localization.T("view.library"));
-            _view.AddTab(Localization.T("view.builder"));
-            _view.CurrentTab = _inBuilder ? 1 : 0;
+            if (BuilderAvailable)
+            {
+                _view.AddTab(Localization.T("view.builder"));
+            }
+            if (ArmyAvailable)
+            {
+                _view.AddTab(Localization.T("view.army"));
+            }
+            _view.CurrentTab = _inBuilder && BuilderAvailable ? BuilderTab : _inArmy && ArmyAvailable ? ArmyTab : 0;
             _view.TabChanged += tab =>
             {
-                _inBuilder = tab == 1;
+                _inBuilder = BuilderAvailable && tab == BuilderTab;
+                _inArmy = ArmyAvailable && tab == ArmyTab;
                 UpdateEmptyState();
             };
             row.AddChild(_view);
@@ -292,6 +329,10 @@ public partial class Main : Control
         return bar;
     }
 
+    private int BuilderTab => 1;
+
+    private int ArmyTab => BuilderAvailable ? 2 : 1;
+
     private Control BuildWorkspace()
     {
         var outer = new HSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SplitOffsets = new[] { 250 } };
@@ -335,9 +376,10 @@ public partial class Main : Control
                 return;
             }
             _inBuilder = true;
+            _inArmy = false;
             if (_view is not null)
             {
-                _view.CurrentTab = 1;
+                _view.CurrentTab = BuilderTab;
             }
             UpdateEmptyState();
             _builder.StartFromModel(model);
@@ -368,18 +410,23 @@ public partial class Main : Control
     {
         var empty = _settings.LibraryRoots.Count == 0;
         var builder = _inBuilder && _builder is not null;
-        _emptyState.Visible = empty && !builder;
-        _workspace.Visible = !empty && !builder;
+        var army = !builder && _inArmy && _army is not null;
+        _emptyState.Visible = empty && !builder && !army;
+        _workspace.Visible = !empty && !builder && !army;
         if (_builder is not null)
         {
             _builder.Visible = builder;
         }
-        // the library's search and filters mean nothing in the builder
+        if (_army is not null)
+        {
+            _army.Visible = army;
+        }
+        // the library's search and filters mean nothing in the builder or the army tab
         foreach (var control in new Control?[] { _searchBox, _mode, _type })
         {
             if (control is not null)
             {
-                control.Visible = !builder;
+                control.Visible = !builder && !army;
             }
         }
     }
@@ -423,6 +470,7 @@ public partial class Main : Control
         _tree.Build(catalog);
         _details.ShowNothing();
         Refresh();
+        _army?.LibraryChanged();
         TrimThumbnailCache();
     }
 
@@ -468,9 +516,9 @@ public partial class Main : Control
             shown = models.Count;
         }
         var summary = Localization.T("status.ready", _catalog.Models.Count, _catalog.Parts.Count) + "    " + Localization.T("status.results", shown);
-        if (_storeError is not null && _settings.BuilderEnabled)
+        if (_storeError is not null && (_settings.BuilderEnabled || _settings.ArmyEnabled))
         {
-            summary += "    " + Localization.T("status.builder_off", _storeError);
+            summary += "    " + Localization.T(_settings.BuilderEnabled ? "status.builder_off" : "status.store_off", _storeError);
         }
         if (_catalog.Warnings.Count > 0)
         {
@@ -483,7 +531,8 @@ public partial class Main : Control
     {
         var rootsChanged = !updated.LibraryRoots.SequenceEqual(_settings.LibraryRoots, StringComparer.OrdinalIgnoreCase);
         var languageChanged = updated.Language != _settings.Language;
-        var builderChanged = updated.BuilderEnabled != _settings.BuilderEnabled || updated.PaintingEnabled != _settings.PaintingEnabled;
+        var builderChanged = updated.BuilderEnabled != _settings.BuilderEnabled || updated.PaintingEnabled != _settings.PaintingEnabled
+            || updated.ArmyEnabled != _settings.ArmyEnabled;
         _settings = updated;
         SaveSettings();
         _partCache.DisplayLimit = PreviewBudget.TriangleLimit(_settings, RenderingServer.GetVideoAdapterName());
@@ -491,6 +540,7 @@ public partial class Main : Control
         {
             Localization.Use(_settings.Language);
             _inBuilder &= _settings.BuilderEnabled;
+            _inArmy &= _settings.ArmyEnabled;
             OpenStoreIfNeeded();
             BuildUi();          // every label is rebuilt in the new language, the builder added or removed
             if (_catalog.Models.Count > 0 && !rootsChanged)

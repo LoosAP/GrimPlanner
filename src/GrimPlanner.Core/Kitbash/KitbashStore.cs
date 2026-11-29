@@ -1,8 +1,12 @@
 using System.Globalization;
+using GrimPlanner.Core.Army;
 using GrimPlanner.Core.Painting;
 using Microsoft.Data.Sqlite;
 
 namespace GrimPlanner.Core.Kitbash;
+
+/// <summary>An army list as listed in the army tab, without loading its units.</summary>
+public sealed record ArmySummary(Guid Id, string Name, string CatalogueName, DateTime ModifiedUtc, int UnitCount);
 
 /// <summary>A build as listed in the builds panel, without loading its parts.</summary>
 public sealed record BuildSummary(Guid Id, string Name, string? ModelId, bool IsPreset, DateTime ModifiedUtc, int PartCount);
@@ -14,7 +18,7 @@ public sealed record BuildSummary(Guid Id, string Name, string? ModelId, bool Is
 /// </summary>
 public sealed class KitbashStore : IDisposable
 {
-    private const int SchemaVersion = 2;
+    private const int SchemaVersion = 3;
     private readonly SqliteConnection _connection;
     private readonly object _lock = new();
 
@@ -70,6 +74,20 @@ public sealed class KitbashStore : IDisposable
                 id       TEXT PRIMARY KEY,
                 body     TEXT NOT NULL,
                 modified TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS army_lists (
+                id           TEXT PRIMARY KEY,
+                name         TEXT NOT NULL,
+                catalogue    TEXT NOT NULL,
+                unit_count   INTEGER NOT NULL,
+                modified     TEXT NOT NULL,
+                body         TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS model_datasheets (
+                model_id     TEXT NOT NULL,
+                catalogue_id TEXT NOT NULL,
+                datasheet_id TEXT NOT NULL,
+                modified     TEXT NOT NULL,
+                PRIMARY KEY (model_id, catalogue_id));
+            CREATE INDEX IF NOT EXISTS model_datasheets_by_sheet ON model_datasheets(catalogue_id, datasheet_id);
             """);
         Execute($"PRAGMA user_version = {SchemaVersion};");
     }
@@ -238,6 +256,131 @@ public sealed class KitbashStore : IDisposable
     }
 
     public bool DeletePaint(string id) => Delete("custom_paints", id);
+
+    public void SaveArmyList(ArmyList list)
+    {
+        lock (_lock)
+        {
+            using var command = Command("""
+                INSERT INTO army_lists(id, name, catalogue, unit_count, modified, body) VALUES ($id, $name, $catalogue, $count, $at, $body)
+                ON CONFLICT(id) DO UPDATE SET name = excluded.name, catalogue = excluded.catalogue, unit_count = excluded.unit_count,
+                    modified = excluded.modified, body = excluded.body;
+                """,
+                ("$id", list.Id.ToString()), ("$name", list.Name), ("$catalogue", list.CatalogueName), ("$count", list.Units.Count),
+                ("$at", list.ModifiedUtc.ToString("O", CultureInfo.InvariantCulture)), ("$body", KitbashJson.Write(list)));
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>A saved list, or null when it is missing or its row can't be read.</summary>
+    public ArmyList? GetArmyList(Guid id)
+    {
+        lock (_lock)
+        {
+            using var command = Command("SELECT body FROM army_lists WHERE id = $id;", ("$id", id.ToString()));
+            if (command.ExecuteScalar() is not string json)
+            {
+                return null;
+            }
+            try
+            {
+                var read = KitbashJson.Read<ArmyList>(json);
+                // the row's id wins, so saving again updates this row instead of adding one
+                var list = new ArmyList
+                {
+                    Id = id,
+                    Name = read.Name ?? string.Empty,
+                    SystemId = read.SystemId ?? string.Empty,
+                    SystemName = read.SystemName ?? string.Empty,
+                    CatalogueId = read.CatalogueId ?? string.Empty,
+                    CatalogueName = read.CatalogueName ?? string.Empty,
+                    PointsLimit = read.PointsLimit,
+                    ModifiedUtc = read.ModifiedUtc,
+                };
+                foreach (var unit in read.Units ?? new List<ListUnit>())
+                {
+                    if (string.IsNullOrEmpty(unit?.DatasheetId) || list.Units.Count >= ArmyList.MaxUnits)
+                    {
+                        continue;
+                    }
+                    unit.Wargear ??= new Dictionary<string, string>();
+                    unit.Name ??= string.Empty;
+                    list.Units.Add(unit);
+                }
+                return list;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+        }
+    }
+
+    public IReadOnlyList<ArmySummary> ListArmyLists()
+    {
+        lock (_lock)
+        {
+            using var command = Command("SELECT id, name, catalogue, modified, unit_count FROM army_lists ORDER BY modified DESC;");
+            using var reader = command.ExecuteReader();
+            var lists = new List<ArmySummary>();
+            while (reader.Read())
+            {
+                if (!Guid.TryParse(reader.GetString(0), out var id))
+                {
+                    continue; // one broken row should not hide the others
+                }
+                var modified = DateTime.TryParse(reader.GetString(3), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at) ? at : DateTime.MinValue;
+                lists.Add(new ArmySummary(id, reader.GetString(1), reader.GetString(2), modified, reader.GetInt32(4)));
+            }
+            return lists;
+        }
+    }
+
+    public bool DeleteArmyList(Guid id)
+    {
+        lock (_lock)
+        {
+            using var command = Command("DELETE FROM army_lists WHERE id = $id;", ("$id", id.ToString()));
+            return command.ExecuteNonQuery() > 0;
+        }
+    }
+
+    /// <summary>Remembers which datasheet a library model stands for (a named character as a Captain).</summary>
+    public void LinkModel(string modelId, string catalogueId, string datasheetId)
+    {
+        lock (_lock)
+        {
+            using var command = Command("""
+                INSERT INTO model_datasheets(model_id, catalogue_id, datasheet_id, modified) VALUES ($model, $catalogue, $sheet, $at)
+                ON CONFLICT(model_id, catalogue_id) DO UPDATE SET datasheet_id = excluded.datasheet_id, modified = excluded.modified;
+                """,
+                ("$model", modelId), ("$catalogue", catalogueId), ("$sheet", datasheetId), ("$at", Now()));
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>The datasheet a model was linked to in this catalogue, if any.</summary>
+    public string? DatasheetForModel(string modelId, string catalogueId)
+    {
+        lock (_lock)
+        {
+            using var command = Command("SELECT datasheet_id FROM model_datasheets WHERE model_id = $model AND catalogue_id = $catalogue;",
+                ("$model", modelId), ("$catalogue", catalogueId));
+            return command.ExecuteScalar() as string;
+        }
+    }
+
+    /// <summary>The model most recently linked to a datasheet, to suggest it when the datasheet is added.</summary>
+    public string? ModelForDatasheet(string catalogueId, string datasheetId)
+    {
+        lock (_lock)
+        {
+            using var command = Command(
+                "SELECT model_id FROM model_datasheets WHERE catalogue_id = $catalogue AND datasheet_id = $sheet ORDER BY modified DESC LIMIT 1;",
+                ("$catalogue", catalogueId), ("$sheet", datasheetId));
+            return command.ExecuteScalar() as string;
+        }
+    }
 
     private IReadOnlyList<T> ReadAll<T>(string sql, Action<T> check)
     {

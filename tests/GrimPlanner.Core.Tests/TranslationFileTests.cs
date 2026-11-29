@@ -64,6 +64,17 @@ public sealed class TranslationFileTests
 
         Assert.Empty(missing);
 
+        // warning codes of army list checks
+        foreach (var code in new[] { "over_limit", "unknown_unit", "size", "too_many", "too_few", "loadout_extra", "loadout_missing" })
+        {
+            Assert.True(english.ContainsKey("army.warn." + code), $"missing army.warn.{code}");
+        }
+        var armySource = File.ReadAllText(Path.Combine(RepoRoot(), "src", "GrimPlanner.Core", "Army", "ArmyList.cs"));
+        foreach (System.Text.RegularExpressions.Match code in new System.Text.RegularExpressions.Regex("new ListWarning\\([^,]+, \"([a-z_]+)\"").Matches(armySource))
+        {
+            Assert.True(english.ContainsKey("army.warn." + code.Groups[1].Value), $"missing army.warn.{code.Groups[1].Value}");
+        }
+
         // keys built from an enum name in the app: paint tools
         var tools = new System.Text.RegularExpressions.Regex(@"enum PaintTool\s*\{([^}]*)\}").Match(File.ReadAllText(Path.Combine(scripts, "Painting", "PaintPanel.cs")));
         Assert.True(tools.Success);
