@@ -17,6 +17,7 @@
   "status.ready": "{0} models · {1} bits",
   "status.results": "{0} shown",
   "status.warning": "Warning: {0}",
+  "status.models_moved": "{0} model(s) moved to another folder: their saved builds, statuses and links moved with them.",
   "empty.title": "No library yet",
   "empty.body": "GrimPlanner reads your STL folders without changing them.",
   "empty.choose": "Choose library folder",

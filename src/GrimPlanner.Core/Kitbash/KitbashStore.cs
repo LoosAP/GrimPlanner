@@ -507,6 +507,100 @@ public sealed class KitbashStore : IDisposable
         }
     }
 
+    /// <summary>Every library model id something is saved under: builds, collection statuses, datasheet links, list units.</summary>
+    public IReadOnlyList<string> SavedModelIds()
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        lock (_lock)
+        {
+            foreach (var sql in new[]
+            {
+                "SELECT DISTINCT model_id FROM builds WHERE model_id IS NOT NULL;",
+                "SELECT DISTINCT model_id FROM collection_status;",
+                "SELECT DISTINCT model_id FROM model_datasheets;",
+            })
+            {
+                using var command = Command(sql);
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    ids.Add(reader.GetString(0));
+                }
+            }
+        }
+        foreach (var summary in ListArmyLists())
+        {
+            if (GetArmyList(summary.Id) is { } list)
+            {
+                foreach (var unit in list.Units.Where(u => u.ModelId is not null))
+                {
+                    ids.Add(unit.ModelId!);
+                }
+            }
+        }
+        return ids.ToList();
+    }
+
+    /// <summary>
+    /// Moves everything saved under an old model id to its new id (see <see cref="Library.ModelMoves"/>).
+    /// Where the new id already has its own status or datasheet link, that one is kept.
+    /// Returns how many rows or list units changed.
+    /// </summary>
+    public int RemapModelIds(IReadOnlyDictionary<string, string> moves)
+    {
+        if (moves.Count == 0)
+        {
+            return 0;
+        }
+        var changed = 0;
+        lock (_lock)
+        {
+            using var transaction = _connection.BeginTransaction();
+            foreach (var (from, to) in moves)
+            {
+                foreach (var sql in new[]
+                {
+                    "UPDATE OR IGNORE collection_status SET model_id = $to WHERE model_id = $from;",
+                    "DELETE FROM collection_status WHERE model_id = $from;",
+                    "UPDATE OR IGNORE model_datasheets SET model_id = $to WHERE model_id = $from;",
+                    "DELETE FROM model_datasheets WHERE model_id = $from;",
+                    // a model keeps one preset: the one it already has under its new id wins
+                    "UPDATE builds SET is_preset = 0, body = json_set(body, '$.isPreset', json('false')) WHERE model_id = $from AND is_preset = 1 AND EXISTS (SELECT 1 FROM builds WHERE model_id = $to AND is_preset = 1);",
+                    "UPDATE builds SET model_id = $to, body = json_set(body, '$.modelId', $to) WHERE model_id = $from;",
+                })
+                {
+                    using var command = Command(sql, ("$from", from), ("$to", to));
+                    command.Transaction = transaction;
+                    var rows = command.ExecuteNonQuery();
+                    if (!sql.Contains("is_preset = 0", StringComparison.Ordinal))
+                    {
+                        changed += rows; // a leftover row deleted in favour of the new id's own counts too
+                    }
+                }
+            }
+            transaction.Commit();
+        }
+        // lists are rewritten one by one after the SQL part; if one fails, the next scan finds its old ids again and finishes
+        foreach (var summary in ListArmyLists())
+        {
+            if (GetArmyList(summary.Id) is not { } list)
+            {
+                continue;
+            }
+            var units = list.Units.Where(u => u.ModelId is not null && moves.ContainsKey(u.ModelId)).ToList();
+            foreach (var unit in units)
+            {
+                unit.ModelId = moves[unit.ModelId!];
+            }
+            if (units.Count > 0)
+            {
+                SaveArmyList(list);
+                changed += units.Count;
+            }
+        }
+        return changed;
+    }
+
     public void Dispose()
     {
         lock (_lock)

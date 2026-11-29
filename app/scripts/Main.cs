@@ -512,6 +512,7 @@ public partial class Main : Control
             return;
         }
         _catalog = catalog;
+        var moved = FollowMovedModels(catalog); // before the views read presets, statuses and links
         _search = new CatalogSearch(catalog);
         _filter = new CatalogQuery();
         _tree.Build(catalog);
@@ -519,6 +520,50 @@ public partial class Main : Control
         Refresh();
         _army?.LibraryChanged();
         TrimThumbnailCache();
+        if (moved > 0)
+        {
+            _status.Text = Localization.T("status.models_moved", moved); // after Refresh, which writes the model count
+        }
+    }
+
+    /// <summary>
+    /// After a scan: saved presets, statuses and links of models whose folder was moved since the
+    /// last scan follow them to the new place (see <see cref="ModelMoves"/>). Skipped, and the last
+    /// scan kept, while a library folder is missing, so an unplugged drive changes nothing.
+    /// </summary>
+    /// <returns>How many models moved (0 when nothing was saved under an old place).</returns>
+    private int FollowMovedModels(Catalog catalog)
+    {
+        if (catalog.Models.Count == 0 || _settings.LibraryRoots.Any(root => !System.IO.Directory.Exists(root)))
+        {
+            return 0;
+        }
+        try
+        {
+            var previous = ModelMoves.Load(AppPaths.KnownModelsFile);
+            var current = ModelMoves.Fingerprints(catalog.Models);
+            var moved = 0;
+            if (_store is not null && previous.Count > 0)
+            {
+                var moves = ModelMoves.Find(_store.SavedModelIds(), previous, current);
+                if (moves.Count > 0 && _store.RemapModelIds(moves) > 0)
+                {
+                    moved = moves.Count;
+                    // the build open in the builder is a copy: give it the new id too, or saving would write the old one back
+                    if (_builder?.CurrentBuild is { ModelId: { } open } build && moves.TryGetValue(open, out var now))
+                    {
+                        build.ModelId = now;
+                    }
+                }
+            }
+            ModelMoves.Save(AppPaths.KnownModelsFile, current);
+            return moved;
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"following moved models failed: {error.Message}");
+            return 0;
+        }
     }
 
     /// <summary>The user's layout.json if there is a valid one, else the built-in rules.</summary>

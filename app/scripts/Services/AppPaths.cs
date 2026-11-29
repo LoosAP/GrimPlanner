@@ -23,4 +23,7 @@ public static class AppPaths
 
     /// <summary>Optional folder-to-tags rules replacing the built-in ones (docs/library-conventions.md).</summary>
     public static string LayoutFile => System.IO.Path.Combine(UserData, "layout.json");
+
+    /// <summary>The library models of the last scan with their file fingerprints, to tell a moved model from a deleted one.</summary>
+    public static string KnownModelsFile => System.IO.Path.Combine(UserData, "known-models.json");
 }

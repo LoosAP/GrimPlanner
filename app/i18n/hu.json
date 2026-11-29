@@ -17,6 +17,7 @@
   "status.ready": "{0} modell · {1} bit",
   "status.results": "{0} találat",
   "status.warning": "Figyelem: {0}",
+  "status.models_moved": "{0} modell másik mappába került: a mentett összerakásaik, állapotuk és hozzárendeléseik velük mentek.",
   "empty.title": "Még nincs könyvtár",
   "empty.body": "A GrimPlanner csak olvassa az STL-mappáidat, nem módosítja őket.",
   "empty.choose": "Könyvtármappa kiválasztása",
