@@ -150,10 +150,6 @@ public partial class ThumbnailRenderer : Node
     /// </summary>
     private static async Task<Image?> LoadImageAsync(string path, Func<bool> stillWanted)
     {
-        if (!await Task.Run(() => ImageHeader.IsSafeToDecode(path)))
-        {
-            return null;
-        }
         await DecodeSlots.WaitAsync();
         try
         {
@@ -170,10 +166,28 @@ public partial class ThumbnailRenderer : Node
         }
     }
 
+    /// <summary>
+    /// Decodes with the loader of the format the header check saw. Image.LoadFromFile would pick the
+    /// loader by file extension, so a file whose name and content disagree could be read differently
+    /// from how it was checked.
+    /// </summary>
     private static Image? Decode(string path)
     {
-        var image = Image.LoadFromFile(path);
-        if (image is null || image.IsEmpty())
+        var bytes = ImageHeader.ReadIfSafe(path, out var format);
+        if (bytes is null)
+        {
+            return null;
+        }
+        var image = new Image();
+        var result = format switch
+        {
+            ImageFormat.Png => image.LoadPngFromBuffer(bytes),
+            ImageFormat.Jpeg => image.LoadJpgFromBuffer(bytes),
+            ImageFormat.WebP => image.LoadWebpFromBuffer(bytes),
+            ImageFormat.Bmp => image.LoadBmpFromBuffer(bytes),
+            _ => Error.FileUnrecognized,
+        };
+        if (result != Error.Ok || image.IsEmpty())
         {
             return null;
         }

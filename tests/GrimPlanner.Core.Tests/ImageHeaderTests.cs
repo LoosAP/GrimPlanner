@@ -18,17 +18,18 @@ public sealed class ImageHeaderTests : IDisposable
         return bytes;
     }
 
-    private static byte[] Jpeg(int width, int height)
+    private static byte[] Sof(int width, int height) => new byte[]
     {
-        // SOI, an APP0 segment to skip, then SOF0 with height and width
-        return new byte[]
-        {
-            0xFF, 0xD8,
-            0xFF, 0xE0, 0x00, 0x06, (byte)'J', (byte)'F', (byte)'I', (byte)'F',
-            0xFF, 0xC0, 0x00, 0x11, 0x08, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width, 0x03,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        };
-    }
+        // SOF0, length 17: precision, height, width, 3 components x 3 bytes
+        0xFF, 0xC0, 0x00, 0x11, 0x08, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width, 0x03,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+    };
+
+    private static readonly byte[] JpegStart = { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x06, (byte)'J', (byte)'F', (byte)'I', (byte)'F' };
+    private static readonly byte[] JpegEnd = { 0xFF, 0xD9 };
+
+    // SOI, an APP0 segment to skip, a frame header, end of image
+    private static byte[] Jpeg(int width, int height) => JpegStart.Concat(Sof(width, height)).Concat(JpegEnd).ToArray();
 
     [Fact]
     public void Reads_png_and_jpeg_sizes()
@@ -121,6 +122,55 @@ public sealed class ImageHeaderTests : IDisposable
         Assert.False(ImageHeader.TryReadSize(new MemoryStream(truncatedJpeg), out _, out _));
         Assert.False(ImageHeader.TryReadSize(new MemoryStream(zeroSizeFrame), out _, out _));
         Assert.False(ImageHeader.TryReadSize(new MemoryStream(zeroLengthSegment), out _, out _));
+    }
+
+    [Fact]
+    public void Jpeg_frame_hidden_after_junk_bytes_is_refused()
+    {
+        // a decoder that resyncs could find a different frame than a lenient scanner
+        var crafted = JpegStart.Concat(new byte[] { 0x12, 0x34 }).Concat(Sof(100, 100)).Concat(JpegEnd).ToArray();
+
+        Assert.False(ImageHeader.TryReadSize(new MemoryStream(crafted), out _, out _));
+    }
+
+    [Fact]
+    public void Largest_of_several_jpeg_frames_counts()
+    {
+        var twoFrames = JpegStart.Concat(Sof(100, 100)).Concat(Sof(20_000, 20_000)).Concat(JpegEnd).ToArray();
+        var path = _folder.File("two-frames.jpg", twoFrames);
+
+        Assert.True(ImageHeader.TryRead(new MemoryStream(twoFrames), out var format, out var w, out var h));
+        Assert.Equal((ImageFormat.Jpeg, 20_000, 20_000), (format, w, h));
+        Assert.False(ImageHeader.IsSafeToDecode(path));
+    }
+
+    [Fact]
+    public void Jpeg_that_never_reaches_the_image_data_is_refused()
+    {
+        var app = new byte[] { 0xFF, 0xE1, 0x00, 0x02 }; // empty APP1 segment
+        var endless = JpegStart.Concat(Sof(100, 100)).Concat(Enumerable.Repeat(app, 1100).SelectMany(a => a)).ToArray();
+
+        Assert.False(ImageHeader.TryReadSize(new MemoryStream(endless), out _, out _));
+    }
+
+    [Fact]
+    public void Read_if_safe_returns_the_checked_bytes_or_nothing()
+    {
+        var good = _folder.File("good.png", Png(300, 200));
+        var bomb = _folder.File("bomb.png", Png(60_000, 60_000));
+
+        Assert.Equal(Png(300, 200), ImageHeader.ReadIfSafe(good, out var format));
+        Assert.Equal(ImageFormat.Png, format);
+        Assert.Null(ImageHeader.ReadIfSafe(bomb, out _));
+    }
+
+    [Fact]
+    public void Reports_the_detected_format_whatever_the_extension()
+    {
+        var pngNamedJpg = _folder.File("render.jpg", Png(300, 200));
+
+        Assert.True(ImageHeader.IsSafeToDecode(pngNamedJpg, out var format));
+        Assert.Equal(ImageFormat.Png, format);
     }
 
     [Fact]
