@@ -32,6 +32,40 @@ public sealed class PartClassifierTests
         Assert.Equal(expected, PartClassifier.Classify(file, folder).Type);
     }
 
+    [Theory]
+    [InlineData("32x32.stl", "", "bases-all-sizes", "Bases & Bits", PartType.Base)]
+    [InlineData("h-plain-top1-skull1 (repaired).stl", "RGhead", "RG Beaky prime era", "Heads", PartType.Head)]
+    [InlineData("h-plain-top1.stl", "rghead2", "RG Beaky prime era (Raptors)", "Successors", PartType.Head)]
+    [InlineData("Shield_RG Neo Indom Base_01.stl", "RG Crux 0.3.2", "RG Heavy Crux Pads", "Pauldrons", PartType.Pauldron)]
+    [InlineData("EL1.stl", "", "purity-seals-brexit", "Bases & Bits", PartType.Decoration)]
+    [InlineData("Feather1 gem.stl", "RG access set", "RG Accessories Set", "Bases & Bits", PartType.Other)]
+    [InlineData("wulfen_pack.stl", "", "wolf-head-power-pack", "", PartType.Other)]
+    [InlineData("x1.stl", "", "Raven jump pack", "", PartType.Backpack)]
+    [InlineData("plume.stl", "", "Odds", "Bases & Bits", PartType.Decoration)]
+    [InlineData("left arm skull.stl", "", "Odds", "Heads", PartType.Arm)]
+    [InlineData("new banner no topper.stl", "", "Banners", "Decoration", PartType.Base)]
+    [InlineData("base 25mm.stl", "", "Odds", "Heads", PartType.Base)]
+    [InlineData("Storm Shield 3.stl", "", "Odds", "Weapons & Shields", PartType.Shield)]
+    [InlineData("x1.stl", "", "Odds", "Weapons & Shields", PartType.Other)]
+    [InlineData("x1.stl", "", "Odds", "Torsos, Legs & Pauldrons", PartType.Other)]
+    [InlineData("x1.stl", "", "Odds", "Hands & Arms", PartType.Arm)]
+    [InlineData("x1.stl", "", "Fulcrum Cannon Neo", "Vehicle Weapons", PartType.Weapon)]
+    public void Model_name_and_category_help_when_the_file_name_does_not(string file, string folder, string model, string category, PartType expected)
+    {
+        Assert.Equal(expected, PartClassifier.Classify(file, folder, model, category).Type);
+    }
+
+    [Theory]
+    [InlineData("RGhead2.stl", PartType.Head)]
+    [InlineData("RG pad.stl", PartType.Pauldron)]
+    [InlineData("RGpad.stl", PartType.Pauldron)]
+    [InlineData("rgb lamp.stl", PartType.Other)]
+    [InlineData("RGandALL logo.stl", PartType.Other)]
+    public void Glued_rg_prefix_is_taken_off_known_words_only(string file, PartType expected)
+    {
+        Assert.Equal(expected, PartClassifier.Classify(file, "").Type);
+    }
+
     [Fact]
     public void Weapon_words_are_kept_as_keywords_even_on_arms()
     {

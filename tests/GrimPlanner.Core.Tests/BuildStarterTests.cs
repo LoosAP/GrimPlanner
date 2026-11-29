@@ -72,4 +72,58 @@ public sealed class BuildStarterTests : IDisposable
         var root = Assert.Single(result.Build.Nodes);
         Assert.Equal(PartType.FullModel, PartClassifier.Classify(root.Name + ".stl", "").Type);
     }
+
+    [Fact]
+    public void Lists_the_loadouts_in_the_order_they_are_tried()
+    {
+        Part("Hobby Tools/Kit/Heavy/body seals.stl", -43, 0, 17, 30, bytes: 5000);
+        Part("Hobby Tools/Kit/Bolter/body.stl", -11, -4, 17, 30, bytes: 4000);
+        Part("Hobby Tools/Kit/Assault/body.stl", -11, -4, 17, 30, bytes: 3000);
+
+        // the main part (largest body) is in "Heavy", so it comes first; the rest by name
+        Assert.Equal(new[] { "Heavy", "Assault", "Bolter" }, BuildStarter.Loadouts(Model()));
+    }
+
+    [Fact]
+    public void A_chosen_loadout_is_the_only_one_tried()
+    {
+        Part("Hobby Tools/Kit/Heavy/body seals.stl", -43, 0, 17, 30, bytes: 5000);
+        Part("Hobby Tools/Kit/Heavy/head.stl", -5, -5, 34, 8);
+        Part("Hobby Tools/Kit/Bolter/body.stl", -11, -4, 17, 30, bytes: 4000);
+        Part("Hobby Tools/Kit/Bolter/head.stl", -5, -5, 34, 8);
+
+        var heavy = BuildStarter.Start(Model(), path => _bounds[path], path => "key:" + Path.GetFileName(path), default, "Heavy");
+
+        // Heavy is laid out for printing: it starts with its own body, not with another loadout's parts
+        Assert.Equal(KitLayout.PrintLayout, heavy.Layout);
+        Assert.Equal("Heavy", heavy.Loadout);
+        Assert.Equal("body seals", Assert.Single(heavy.Build.Nodes).Name);
+        Assert.Throws<ArgumentException>(() => BuildStarter.Start(Model(), path => _bounds[path], path => "key:" + Path.GetFileName(path), default, "Missing"));
+    }
+
+    [Fact]
+    public void Folders_of_extra_parts_are_not_loadouts()
+    {
+        // like Primaris Builder: a torso at the root, then folders of arms, weapons and legs to pick from
+        Part("Hobby Tools/Kit/torso.stl", 0, 0, 38, 14, bytes: 5000);
+        Part("Hobby Tools/Kit/Arms/arm left.stl", 0, 0, 8, 12);
+        Part("Hobby Tools/Kit/Weapons/bolt rifle.stl", 0, 0, 0, 20);
+        Part("Hobby Tools/Kit/Legs/legs 1.stl", 0, 0, 13, 27);
+
+        Assert.Equal(new[] { "" }, BuildStarter.Loadouts(Model()));
+        Assert.Throws<ArgumentException>(() => BuildStarter.Start(Model(), path => _bounds[path], path => "key:" + Path.GetFileName(path), default, "Arms"));
+    }
+
+    [Fact]
+    public void A_chosen_print_layout_loadout_starts_with_its_own_body()
+    {
+        Part("Hobby Tools/Kit/Heavy/body seals.stl", -43, 0, 17, 30, bytes: 5000);
+        Part("Hobby Tools/Kit/Melta/body.stl", 0, 0, 17, 30, bytes: 4000);
+        Part("Hobby Tools/Kit/Melta/melta arms.stl", -60, -20, 25, 20);
+
+        var melta = BuildStarter.Start(Model(), path => _bounds[path], path => "key:" + Path.GetFileName(path), default, "Melta");
+
+        Assert.Equal(KitLayout.PrintLayout, melta.Layout);
+        Assert.Equal("body", Assert.Single(melta.Build.Nodes).Name);
+    }
 }

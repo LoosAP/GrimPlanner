@@ -32,15 +32,19 @@ use the wheel to zoom, and double-click to frame it again.
 
 Press **Build** on a model, or switch to the **Builder** tab.
 
-- If the model has a saved preset, it opens. Otherwise kits exported in their assembled pose are put together
-  automatically; kits laid out for printing start with their main part (usually the body).
+- If the model has a saved preset, it opens. A model with several loadouts (sub-folders that each hold a body,
+  such as *Boltgun*, *Melta*, *Plasma gun*) asks which one to start from. Kits exported in their assembled pose
+  are put together automatically; kits laid out for printing start with the loadout's body.
 - **Add or swap parts:** search this model's parts or the whole library, then **Add** (the part snaps to a
   free socket of a kind it has) or **Swap selected** (replaces the selected part, keeping its socket).
 - **Attach:** pick a socket of another part (**To**) and one of the selected part (**With**), then **Snap**.
   **Turn** rotates the part around the joint. **Unsnap** leaves it where it is; **Remove part** deletes it
   from the build.
+- **Put on base:** add a base (a part of type Base) and press it: the base goes under the feet, its top at the
+  figure's lowest point.
 - **Sockets of this part:** the discs on the selected part. Proposals are shown until you **Save** them for
-  that part. Change a socket's **Kind**, **Delete** it, or press **Add** and click on the part to place one
+  that part. Where a joint has no flat face (a ball joint at the neck or waist, a wrist without a cut), an
+  *estimated* socket sits at the centre of the top or bottom of the part. Change a socket's **Kind**, **Delete** it, or press **Add** and click on the part to place one
   where you click. **Propose again** throws your edits away.
 - **In the 3D view:** click a part to select it; drag the arrows to move it and the rings to turn it (hold
   Ctrl for 1 mm and 15° steps); drag elsewhere to orbit, right or middle drag to pan, wheel to zoom,

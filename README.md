@@ -62,6 +62,16 @@ godot --path app                                # run (or open app/project.godot
 godot --headless --path app -- --smoke-test     # end-to-end check, exit code 0 = passed
 ```
 
+On Windows, if Godot was installed with WinGet, run the `.exe` inside the package folder
+(`%LOCALAPPDATA%\Microsoft\WinGet\Packages\GodotEngine.GodotEngine.Mono_*\Godot_v4.7.2-stable_mono_win64\`).
+Started through the WinGet `godot` link, the .NET edition can't find its own assemblies and stops with
+".NET assemblies not found".
+
+Scripted screenshots for docs and checks: `godot --path app -- --capture shot.png 8000` with
+`--build-model "Name"` (plus `--loadout "Sub-folder"`, or `"?"` for the chooser) or `--open-build "Saved build"`,
+`--paint`, `--render picture.png`, and `--timeout 120` to quit with exit code 3 if a run gets stuck. A model with a
+saved preset opens the preset, whatever `--loadout` says.
+
 Details: [CONTRIBUTING.md](CONTRIBUTING.md) · [architecture](docs/architecture.md) ·
 [library conventions](docs/library-conventions.md) · [user guide](docs/user-guide.md)
 

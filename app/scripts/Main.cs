@@ -67,6 +67,13 @@ public partial class Main : Control
         BuildUi();
         StartScan();
 
+        var timeout = Array.IndexOf(userArgs, "--timeout");
+        if (timeout >= 0 && timeout + 1 < userArgs.Length && double.TryParse(userArgs[timeout + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds > 0)
+        {
+            // developer aid: a stuck scripted run ends with exit code 3 instead of waiting for ever
+            GetTree().CreateTimer(seconds).Timeout += () => GetTree().Quit(3);
+        }
+
         var capture = Array.IndexOf(userArgs, "--capture");
         if (capture >= 0 && capture + 2 < userArgs.Length)
         {
@@ -80,6 +87,10 @@ public partial class Main : Control
             _armyDemo = armyDemo >= 0 && armyDemo + 1 < userArgs.Length ? userArgs[armyDemo + 1] : null;
             var add = Array.IndexOf(userArgs, "--add-part");
             var addPart = add >= 0 && add + 1 < userArgs.Length ? userArgs[add + 1] : null;
+            var openBuild = Array.IndexOf(userArgs, "--open-build");
+            _openBuild = openBuild >= 0 && openBuild + 1 < userArgs.Length ? userArgs[openBuild + 1] : null;
+            var loadout = Array.IndexOf(userArgs, "--loadout");
+            _loadout = loadout >= 0 && loadout + 1 < userArgs.Length ? userArgs[loadout + 1] : null;
             CaptureLater(userArgs[capture + 1], int.Parse(userArgs[capture + 2]), index, buildModel, addPart, userArgs.Contains("--paint"));
         }
     }
@@ -113,12 +124,14 @@ public partial class Main : Control
 
     /// <summary>
     /// Developer aid for docs and checks without a desktop screenshot tool:
-    /// "-- --capture shot.png 4000 [--select 3] [--build-model "Name" [--paint]]" waits for the scan,
-    /// optionally selects a result or opens a model in the builder, waits the given milliseconds,
-    /// saves the window as PNG and quits.
+    /// "-- --capture shot.png 4000 [--select 3] [--build-model "Name" [--loadout "Sub"] | --open-build "Saved name"] [--paint]
+    /// [--timeout 120]" waits for the scan, optionally selects a result or opens a model or a saved
+    /// build in the builder, waits the given milliseconds, saves the window as PNG and quits.
     /// </summary>
     private string? _armyDemo;
     private string? _renderTo;
+    private string? _openBuild;
+    private string? _loadout;
 
     private async void CaptureLater(string path, int milliseconds, int selectIndex, string? buildModel, string? addPart, bool paint)
     {
@@ -137,6 +150,21 @@ public partial class Main : Control
         {
             _results.Activate(selectIndex);
         }
+        var saved = _openBuild is not null && _store is not null ? _store.ListBuilds().FirstOrDefault(b => b.Name == _openBuild) : null;
+        if (saved is not null && _builder is not null && _store!.GetBuild(saved.Id) is { } savedBuild)
+        {
+            _inBuilder = true;
+            if (_view is not null)
+            {
+                _view.CurrentTab = 1;
+            }
+            UpdateEmptyState();
+            _builder.OpenNow(savedBuild);
+            if (paint)
+            {
+                _builder.StartPainting();
+            }
+        }
         if (buildModel is not null && _builder is not null && _catalog.Models.FirstOrDefault(m => m.Name == buildModel) is { } model)
         {
             _inBuilder = true;
@@ -145,7 +173,7 @@ public partial class Main : Control
                 _view.CurrentTab = 1;
             }
             UpdateEmptyState();
-            _builder.StartFromModel(model);
+            _builder.StartFromModel(model, _loadout == "?" ? null : _loadout ?? BuildStarter.Loadouts(model).FirstOrDefault()); // "?" shows the chooser
             if (paint)
             {
                 _builder.StartPainting();

@@ -223,6 +223,9 @@ public partial class BuilderView : HSplitContainer
         attachRow.AddChild(SmallButton("builder.detach", Detach));
         attachRow.AddChild(SmallButton("builder.remove", RemoveSelected));
         box.AddChild(attachRow);
+        var placeRow = new HBoxContainer();
+        placeRow.AddChild(SmallButton("builder.put_on_base", PutOnBase));
+        box.AddChild(placeRow);
         _roll = new HSlider { MinValue = -180, MaxValue = 180, Step = 5, TooltipText = Localization.T("builder.roll") };
         _roll.ValueChanged += _ => Reroll();
         box.AddChild(Row("builder.roll", _roll));
@@ -282,8 +285,11 @@ public partial class BuilderView : HSplitContainer
 
     // ---------- opening and saving ----------
 
-    /// <summary>Opens a library model: its preset if there is one, else a new build from its loadouts.</summary>
-    public async void StartFromModel(ModelEntry model)
+    /// <summary>
+    /// Opens a library model: its preset if there is one, else a new build. A model with several
+    /// loadouts asks which one to start from, unless <paramref name="loadout"/> names it.
+    /// </summary>
+    public async void StartFromModel(ModelEntry model, string? loadout = null)
     {
         SetStatus("builder.starting");
         try
@@ -294,7 +300,13 @@ public partial class BuilderView : HSplitContainer
                 SetStatus("builder.opened_preset");
                 return;
             }
-            var result = await Task.Run(() => BuildStarter.Start(model, _cache.BoundsOf, _cache.KeyOf));
+            var loadouts = BuildStarter.Loadouts(model);
+            if (loadout is null && loadouts.Count > 1)
+            {
+                AskLoadout(model, loadouts);
+                return;
+            }
+            var result = await Task.Run(() => BuildStarter.Start(model, _cache.BoundsOf, _cache.KeyOf, default, loadout));
             if (!IsInstanceValid(this))
             {
                 return;
@@ -307,6 +319,93 @@ public partial class BuilderView : HSplitContainer
         catch (Exception error)
         {
             _status.Text = Localization.T("status.warning", error.Message);
+        }
+    }
+
+    /// <summary>The loadout chooser: one line per loadout, double-click or OK starts it.</summary>
+    private void AskLoadout(ModelEntry model, IReadOnlyList<string> loadouts)
+    {
+        var list = new ItemList { CustomMinimumSize = new Vector2(360, 200), SelectMode = ItemList.SelectModeEnum.Single };
+        foreach (var name in loadouts)
+        {
+            list.AddItem(name.Length == 0 ? model.Name : name);
+        }
+        list.Select(0);
+        var dialog = new ConfirmationDialog { Title = Localization.T("builder.choose_loadout", model.Name) };
+        dialog.AddChild(list);
+        void Start()
+        {
+            var index = Selected(list);
+            dialog.QueueFree();
+            if (index >= 0)
+            {
+                StartFromModel(model, loadouts[index]);
+            }
+        }
+        dialog.Confirmed += Start;
+        dialog.Canceled += () => { dialog.QueueFree(); SetStatusText(string.Empty); };
+        list.ItemActivated += _ => { dialog.Hide(); Start(); };
+        AddChild(dialog);
+        dialog.PopupCentered();
+    }
+
+    /// <summary>
+    /// Moves the build's base part under the figure: its top at the figure's lowest point, centred
+    /// under what touches the ground (the parts of the figure within a few millimetres of its
+    /// lowest point), so a spear or a banner doesn't pull the base off the feet.
+    /// </summary>
+    private async void PutOnBase()
+    {
+        if (_build is not { } build)
+        {
+            return;
+        }
+        var baseNode = build.Nodes.LastOrDefault(n => FindPart(n.FilePath)?.Type == PartType.Base);
+        if (baseNode is null)
+        {
+            SetStatus("builder.no_base");
+            return;
+        }
+        try
+        {
+            var figure = new List<NVector3>();
+            PartBounds? baseBox = null;
+            foreach (var node in build.Nodes.ToList())
+            {
+                var assets = await _cache.Get(node.FilePath);
+                if (!IsInstanceValid(this) || _build != build)
+                {
+                    return;
+                }
+                var world = build.WorldTransform(node);
+                if (node == baseNode)
+                {
+                    baseBox = BasePlacement.WorldBounds(assets.Bounds(node.Name), world);
+                }
+                else
+                {
+                    figure.AddRange(assets.Working.Vertices.Select(v => NVector3.Transform(v, world)));
+                }
+            }
+            if (baseBox is null || figure.Count == 0)
+            {
+                SetStatus("builder.no_base");
+                return;
+            }
+            var shift = BasePlacement.ShiftFor(BasePlacement.Footprint(figure), baseBox);
+            // parts hanging from the base keep their place in the build
+            var children = build.Children(baseNode).ToDictionary(c => c, build.WorldTransform);
+            build.SetWorldTransform(baseNode, build.WorldTransform(baseNode) * System.Numerics.Matrix4x4.CreateTranslation(shift));
+            foreach (var (child, world) in children)
+            {
+                build.SetWorldTransform(child, world);
+            }
+            Refresh();
+            SetStatus("builder.on_base");
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
         }
     }
 
@@ -348,6 +447,9 @@ public partial class BuilderView : HSplitContainer
             _scene.PlaceGizmo(_build);
         }
     }
+
+    /// <summary>Developer aid (--open-build): opens a saved build right away.</summary>
+    public void OpenNow(Build build) => Open(build);
 
     /// <summary>Developer aid (--paint): opens paint mode.</summary>
     public void StartPainting() => SetPainting(true);
@@ -391,6 +493,10 @@ public partial class BuilderView : HSplitContainer
         if (IsInstanceValid(this) && _build == build)
         {
             Refresh();
+            if (_painting)
+            {
+                _paint?.RepaintAll(); // paint mode read the parts from their old places
+            }
         }
     }
 
@@ -908,7 +1014,9 @@ public partial class BuilderView : HSplitContainer
             }
             foreach (var parentSocket in entry.Sockets.Where(s => s.Kind != SocketKind.Custom))
             {
-                var taken = _build.Children(candidate).Any(c => c.Attachment is { } a && a.ParentKind == parentSocket.Kind && a.ParentLabel == parentSocket.Label);
+                var taken = _build.Children(candidate).Any(c => c.Attachment is { } a && a.ParentKind == parentSocket.Kind && a.ParentLabel == parentSocket.Label)
+                    // the face the candidate itself hangs from (a hand's wrist on its arm) is not free either
+                    || (candidate.Attachment is { } hanging && hanging.ChildKind == parentSocket.Kind && hanging.ChildLabel == parentSocket.Label);
                 var mine = own.FirstOrDefault(s => s.Kind == parentSocket.Kind);
                 if (!taken && mine is not null)
                 {

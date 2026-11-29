@@ -12,17 +12,43 @@ public static class BuildStarter
 {
     public sealed record Result(Build Build, string Loadout, KitLayout Layout);
 
-    /// <param name="boundsOf">Reads a part file's bounds (slow: loads the mesh).</param>
-    /// <param name="keyOf">Computes a part file's <see cref="PartIdentity"/> key.</param>
-    public static Result Start(ModelEntry model, Func<string, PartBounds> boundsOf, Func<string, string> keyOf, CancellationToken cancel = default)
+    /// <summary>
+    /// The loadouts (top sub-folders) a build can start from, in the order <see cref="Start"/> tries
+    /// them: the main part's loadout first, then by name. A folder counts only when it holds a
+    /// figure to build around (the main part, a complete figure or a body): "Arms", "Weapons" or
+    /// a folder of helmets are parts to add, not loadouts.
+    /// </summary>
+    public static IReadOnlyList<string> Loadouts(ModelEntry model) =>
+        LoadoutGroups(model).Where(g => (model.MainPart is { } main && g.Contains(main)) || AnchorOf(g) is not null).Select(g => g.Key).ToList();
+
+    private static List<IGrouping<string, PartEntry>> LoadoutGroups(ModelEntry model)
     {
-        var main = model.MainPart ?? throw new InvalidOperationException($"model '{model.Name}' has no parts");
-        var loadouts = model.Parts
+        var main = model.MainPart;
+        return model.Parts
             .Where(p => VariantGrouper.IsPreviewable(p.PreferredFile.Path))
             .GroupBy(LoadoutOf)
-            .OrderByDescending(g => g.Contains(main))          // the main part's loadout first
+            .OrderByDescending(g => main is not null && g.Contains(main))          // the main part's loadout first
             .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    /// <param name="boundsOf">Reads a part file's bounds (slow: loads the mesh).</param>
+    /// <param name="keyOf">Computes a part file's <see cref="PartIdentity"/> key.</param>
+    /// <param name="onlyLoadout">Start from this loadout only (one of <see cref="Loadouts"/>); null tries them all in order.</param>
+    public static Result Start(ModelEntry model, Func<string, PartBounds> boundsOf, Func<string, string> keyOf, CancellationToken cancel = default, string? onlyLoadout = null)
+    {
+        var main = model.MainPart ?? throw new InvalidOperationException($"model '{model.Name}' has no parts");
+        var loadouts = LoadoutGroups(model);
+        if (onlyLoadout is not null)
+        {
+            if (!Loadouts(model).Contains(onlyLoadout))
+            {
+                throw new ArgumentException($"model '{model.Name}' has no loadout '{onlyLoadout}'", nameof(onlyLoadout));
+            }
+            loadouts = loadouts.Where(g => g.Key == onlyLoadout).ToList();
+            // a chosen loadout that is not in assembled pose starts with its own anchor, not the model's main part
+            main = loadouts[0].Contains(main) ? main : AnchorOf(loadouts[0])!;
+        }
 
         foreach (var loadout in loadouts)
         {

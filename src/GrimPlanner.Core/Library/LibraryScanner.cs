@@ -98,11 +98,12 @@ public sealed class LibraryScanner
     {
         var all = SafeFiles(folder, recursive: true).ToList();
         var relative = string.Join('/', segments);
-        var parts = VariantGrouper.Group(folder, all.Select(f => (f.FullName, f.Length)), relative);
+        var name = ModelName(match.Tags, segments[^1]);
+        var parts = VariantGrouper.Group(folder, all.Select(f => (f.FullName, f.Length)), relative, name, CategoryOf(match.Tags));
         return Finish(new ModelEntry
         {
             Id = relative,
-            Name = ModelName(match.Tags, segments[^1]),
+            Name = name,
             RootPath = root,
             RelativePath = relative,
             FullPath = folder,
@@ -118,11 +119,12 @@ public sealed class LibraryScanner
     private static ModelEntry BuildFileModel(string root, FileInfo file, List<string> segments, LayoutMatch match)
     {
         var relative = string.Join('/', segments.Take(segments.Count - 1).Append(file.Name));
-        var parts = VariantGrouper.Group(file.DirectoryName!, new[] { (file.FullName, file.Length) }, relative);
+        var name = ModelName(match.Tags, VariantGrouper.DisplayName(file.FullName));
+        var parts = VariantGrouper.Group(file.DirectoryName!, new[] { (file.FullName, file.Length) }, relative, name, CategoryOf(match.Tags));
         return Finish(new ModelEntry
         {
             Id = relative,
-            Name = ModelName(match.Tags, VariantGrouper.DisplayName(file.FullName)),
+            Name = name,
             RootPath = root,
             RelativePath = relative,
             FullPath = file.FullName,
@@ -162,6 +164,9 @@ public sealed class LibraryScanner
         }
         return model;
     }
+
+    private static string CategoryOf(IReadOnlyDictionary<string, string> tags) =>
+        tags.TryGetValue(TagKeys.Category, out var category) ? category : string.Empty;
 
     /// <summary>Named characters read better as "Character · Variant" than by the variant folder alone.</summary>
     private static string ModelName(IReadOnlyDictionary<string, string> tags, string fallback)

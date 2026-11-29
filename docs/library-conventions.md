@@ -47,7 +47,10 @@ Slicer files (`.lys`, `.chitubox`, `.ctb`, ...) and documents are kept as attach
 pictures (`.jpg`, `.png`) are used as its thumbnail.
 
 The part type (head, arm, weapon, pauldron, ...) is guessed from the file name and, if that says nothing,
-from the folders inside the model. Arms that hold weapons stay arms; the weapon words become keywords.
+from the folders inside the model, then from the model's name (`bases-all-sizes` → base). A category that
+names one kind of part (`Heads`, `Pauldrons`) decides for files whose names only say other, decoration or
+shield, so `RG Beaky prime era/RGhead/h-plain-top1-skull1.stl` in `Heads` is a head. The "RG" that RGandALL
+glues to words (`RGhead`) is read as the word. Arms that hold weapons stay arms; the weapon words become keywords.
 
 ## Your own layout
 

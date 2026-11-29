@@ -49,6 +49,20 @@ public sealed class LibraryScannerTests : IDisposable
     }
 
     [Fact]
+    public void Parts_are_typed_with_the_model_name_and_category()
+    {
+        _library.File("Space Marines/Raven Guard/Heads/RG Beaky prime era/RGhead/h-plain-top1-skull1.stl");
+        _library.File("Space Marines/Universal/Bases & Bits/bases-all-sizes/32x32.stl");
+
+        var catalog = Scan();
+
+        var helmet = Assert.Single(Model(catalog, "Space Marines/Raven Guard/Heads/RG Beaky prime era").Parts);
+        Assert.Equal(PartType.Head, helmet.Type);
+        var plinth = Assert.Single(Model(catalog, "Space Marines/Universal/Bases & Bits/bases-all-sizes").Parts);
+        Assert.Equal(PartType.Base, plinth.Type);
+    }
+
+    [Fact]
     public void Model_folder_directly_under_a_chapter_keeps_its_subfolders_as_parts()
     {
         _library.File("Space Marines/Ultramarines/Veteran Sergeant v1.1/Boltgun/Boltgun.stl");
@@ -78,6 +92,23 @@ public sealed class LibraryScannerTests : IDisposable
         Assert.Equal("Jump lieutenant", elite.Name);
         var helmets = Model(catalog, "Space Marines/Universal/Heads/Helmet Pack");
         Assert.Equal("Heads", helmets.Tag(TagKeys.Category));
+    }
+
+    [Fact]
+    public void Kits_and_pauldrons_are_universal_categories()
+    {
+        _library.File("Space Marines/Universal/Kits/Primaris Builder/Legs/Legs_1A.stl");
+        _library.File("Space Marines/Universal/Kits/FOBOS GUY/fobos guy body.stl");
+        _library.File("Space Marines/Universal/Pauldrons/RG Heavy pads/Gravis Pads/RG Pad Gravis.stl");
+        _library.File("Space Marines/Raven Guard/Pauldrons/Raven pads/raven pad.stl");
+
+        var catalog = Scan();
+
+        // each kit is its own model, not one "Kits" model holding every kit
+        Assert.Equal("Kits", Model(catalog, "Space Marines/Universal/Kits/Primaris Builder").Tag(TagKeys.Category));
+        Assert.Equal("Kits", Model(catalog, "Space Marines/Universal/Kits/FOBOS GUY").Tag(TagKeys.Category));
+        Assert.Equal("Pauldrons", Model(catalog, "Space Marines/Universal/Pauldrons/RG Heavy pads").Tag(TagKeys.Category));
+        Assert.Equal("Pauldrons", Model(catalog, "Space Marines/Raven Guard/Pauldrons/Raven pads").Tag(TagKeys.Category));
     }
 
     [Fact]

@@ -5,7 +5,10 @@ using GrimPlanner.Core.Text;
 
 namespace GrimPlanner.Core.Kitbash;
 
-/// <summary>A proposed socket with the size of the flat face it was found on.</summary>
+/// <summary>
+/// A proposed socket with the size of the flat face it was found on. An estimated socket (no flat
+/// face, placed from the part's outline) has <see cref="AreaMm2"/> 0 and the label "estimated".
+/// </summary>
 public sealed record SocketProposal(Socket Socket, float AreaMm2, float RadiusMm);
 
 /// <summary>
@@ -22,6 +25,30 @@ public static class SocketFinder
     private const int MaxTriangles = 80_000;
     /// <summary>How far out a face must sit along its own normal (0 = centre, 1 = the outer edge).</summary>
     private const float MinOuterness = 0.45f;
+    /// <summary>
+    /// A body this tall stands on its own feet: its lowest flat face is the base and it has no waist
+    /// cut. Terminator torsos reach 33 mm, so a name saying torso without legs vetoes it.
+    /// </summary>
+    private const float FullBodyMinHeightMm = 30f;
+    /// <summary>How close to the lowest point a full body's down-facing face must be to count as its feet.</summary>
+    private const float FeetToleranceMm = 1.5f;
+    /// <summary>
+    /// A separate hand is small; a part named for its hand or fist that is longer than this is a
+    /// whole arm ("PowerFist", 18-20 mm) or a hand holding a weapon, and keeps the arm rules.
+    /// </summary>
+    private const float MaxHandLengthMm = 12.5f;
+    /// <summary>Thickness of the top or bottom layer of vertices an estimated neck or waist is centred on.</summary>
+    private const float BodySliceMm = 1.5f;
+    /// <summary>Thickness of the bottom layer of vertices an estimated wrist is centred on.</summary>
+    private const float WristSliceMm = 1f;
+    /// <summary>Cosine within which an arm face counts as looking straight at the body (about 25 degrees).</summary>
+    private const float StraightCos = 0.9f;
+    private const string EstimatedLabel = "estimated";
+
+    // Not PartClassifier's arm words: those include "arm" and lack "grip".
+    private static readonly HashSet<string> HandWords = new(StringComparer.Ordinal) { "hand", "hands", "fist", "gauntlet", "grip" };
+    private static readonly HashSet<string> TorsoWords = new(StringComparer.Ordinal) { "torso", "torsos", "chest", "breastplate", "carapace" };
+    private static readonly HashSet<string> LegWords = new(StringComparer.Ordinal) { "leg", "legs", "foot", "feet", "greaves" };
 
     public static IReadOnlyList<SocketProposal> Propose(MeshData mesh, PartType type, string partName, int maxSockets = 6, CancellationToken cancel = default)
     {
@@ -51,17 +78,90 @@ public static class SocketFinder
                 break;
             }
         }
-        var proposals = Label(regions, type, partName, centre);
-        if (type == PartType.Head && proposals.All(p => p.Socket.Kind != SocketKind.Neck))
-        {
-            // many helmets end in a hollow neck with no flat face: assume the file stands upright
-            // and put the neck under the middle of the head, facing down
-            var radius = MathF.Min(halfSize.X, halfSize.Y) * 0.5f;
-            var neck = new Socket(SocketKind.Neck, new Vector3(centre.X, centre.Y, min.Z), -Vector3.UnitZ, -Vector3.UnitY, "estimated").Normalized();
-            proposals.Insert(0, new SocketProposal(neck, MathF.PI * radius * radius, radius));
-        }
+        var proposals = Label(regions, type, partName, centre, min, max);
+        AddEstimates(proposals, work, type, partName, min, max);
         return proposals;
     }
+
+    /// <summary>
+    /// Joints every part of a type has but that were not found as flat faces (ball joints, hollow
+    /// necks, sculpted wrists). They assume the file stands upright and sit on the middle of the
+    /// part's top or bottom layer of vertices.
+    /// </summary>
+    private static void AddEstimates(List<SocketProposal> proposals, MeshData mesh, PartType type, string partName, Vector3 min, Vector3 max)
+    {
+        bool Has(SocketKind kind) => proposals.Any(p => p.Socket.Kind == kind);
+        switch (type)
+        {
+            case PartType.Head when !Has(SocketKind.Neck):
+                // many helmets end in a hollow neck with no flat face
+                proposals.Insert(0, Estimate(mesh, SocketKind.Neck, top: false, BodySliceMm, min, max));
+                break;
+            case PartType.Body:
+                if (!Has(SocketKind.Neck))
+                {
+                    proposals.Add(Estimate(mesh, SocketKind.Neck, top: true, BodySliceMm, min, max));
+                }
+                // a full figure stands on its feet and has no waist cut
+                if (!Has(SocketKind.Waist) && !IsFullBody(Tokens(partName), type, min, max))
+                {
+                    proposals.Add(Estimate(mesh, SocketKind.Waist, top: false, BodySliceMm, min, max));
+                }
+                break;
+            case PartType.Arm when !Has(SocketKind.Hand) && !IsHand(Tokens(partName), type, min, max):
+                proposals.Add(Estimate(mesh, SocketKind.Hand, top: false, WristSliceMm, min, max));
+                break;
+        }
+    }
+
+    /// <summary>
+    /// An estimated socket on the middle (bounding box centre) of the vertices within
+    /// <paramref name="sliceMm"/> of the part's top or bottom, at the part's top or bottom height,
+    /// facing straight up or down.
+    /// </summary>
+    private static SocketProposal Estimate(MeshData mesh, SocketKind kind, bool top, float sliceMm, Vector3 min, Vector3 max)
+    {
+        var limit = top ? max.Z - sliceMm : min.Z + sliceMm;
+        var low = new Vector2(float.MaxValue);
+        var high = new Vector2(float.MinValue);
+        foreach (var index in mesh.Indices)
+        {
+            var v = mesh.Vertices[index];
+            if (top ? v.Z >= limit : v.Z <= limit)
+            {
+                low = Vector2.Min(low, new Vector2(v.X, v.Y));
+                high = Vector2.Max(high, new Vector2(v.X, v.Y));
+            }
+        }
+        if (low.X > high.X)
+        {
+            // no triangles at all: fall back to the box
+            low = new Vector2(min.X, min.Y);
+            high = new Vector2(max.X, max.Y);
+        }
+        var middle = (low + high) / 2;
+        var radius = MathF.Max(MathF.Min(high.X - low.X, high.Y - low.Y) / 2, 0.5f);
+        var normal = top ? Vector3.UnitZ : -Vector3.UnitZ;
+        var socket = new Socket(kind, new Vector3(middle.X, middle.Y, top ? max.Z : min.Z), normal, UpFor(normal), EstimatedLabel).Normalized();
+        return new SocketProposal(socket, 0f, radius);
+    }
+
+    /// <summary>A separate hand ("Hand_grip", "bolt pistol hand"): named for a hand but not for an arm.</summary>
+    private static bool IsHand(HashSet<string> tokens, PartType type, Vector3 min, Vector3 max)
+    {
+        var size = max - min;
+        return type is PartType.Arm or PartType.Weapon or PartType.Other
+               && tokens.Overlaps(HandWords) && !tokens.Contains("arm") && !tokens.Contains("arms")
+               && MathF.Max(size.X, MathF.Max(size.Y, size.Z)) <= MaxHandLengthMm;
+    }
+
+    /// <summary>A whole figure from the feet up, not a torso: tall enough, and not named a torso without legs.</summary>
+    private static bool IsFullBody(HashSet<string> tokens, PartType type, Vector3 min, Vector3 max) =>
+        type is PartType.Body or PartType.FullModel
+        && max.Z - min.Z >= FullBodyMinHeightMm
+        && !(tokens.Overlaps(TorsoWords) && !tokens.Overlaps(LegWords));
+
+    private static HashSet<string> Tokens(string partName) => new(TextTokens.Split(partName));
 
     internal sealed record Region(float Area, Vector3 Centroid, Vector3 Normal, float Radius, float Roundness);
 
@@ -156,13 +256,17 @@ public static class SocketFinder
     /// <summary>
     /// Names the faces by what usually joins there. A figure faces -Y (towards the viewer of a
     /// front view), so its right side is -X. Anything unclear stays Custom for the user to name.
+    /// <paramref name="min"/> and <paramref name="max"/> are the part's bounds.
     /// </summary>
-    internal static List<SocketProposal> Label(List<Region> regions, PartType type, string partName, Vector3 centre)
+    internal static List<SocketProposal> Label(List<Region> regions, PartType type, string partName, Vector3 centre, Vector3 min, Vector3 max)
     {
-        var tokens = new HashSet<string>(TextTokens.Split(partName));
+        var tokens = Tokens(partName);
         var nameSide = tokens.Contains("l") || tokens.Contains("left") ? SocketKind.ShoulderLeft
             : tokens.Contains("r") || tokens.Contains("right") ? SocketKind.ShoulderRight
             : (SocketKind?)null;
+        var hand = IsHand(tokens, type, min, max);
+        var (shoulderIndex, handIndex) = type == PartType.Arm ? ArmJoints(regions, nameSide) : (-1, -1);
+        var fullBody = IsFullBody(tokens, type, min, max);
 
         var result = new List<SocketProposal>();
         var used = new HashSet<SocketKind>();
@@ -170,17 +274,25 @@ public static class SocketFinder
         {
             var region = regions[i];
             var n = region.Normal;
-            var kind = type switch
+            // a separate hand joins an arm at its largest face, whatever its type says
+            var kind = hand ? (i == 0 ? SocketKind.Hand : SocketKind.Custom) : type switch
             {
                 PartType.Head => n.Z < -0.6f ? SocketKind.Neck : SocketKind.Custom, // a neck looks down
                 PartType.Backpack => i == 0 ? SocketKind.Back : SocketKind.Custom,
                 PartType.Weapon or PartType.Shield => i == 0 ? SocketKind.Hand : SocketKind.Custom,
-                PartType.Arm => i == 0 ? nameSide ?? SideFromPosition(region.Centroid, centre) : SocketKind.Hand,
+                PartType.Arm => i == shoulderIndex ? nameSide ?? SideFromPosition(region.Centroid, centre)
+                    : i == handIndex ? SocketKind.Hand : SocketKind.Custom,
                 PartType.Body or PartType.FullModel => FromDirection(n, up: SocketKind.Neck, down: SocketKind.Waist, back: SocketKind.Back, sidesAreShoulders: true),
                 PartType.Legs => FromDirection(n, up: SocketKind.Waist, down: SocketKind.Base, back: SocketKind.Custom, sidesAreShoulders: false),
                 PartType.Base => n.Z > 0.7f ? SocketKind.Base : SocketKind.Custom,
                 _ => SocketKind.Custom,
             };
+            // a full figure's feet stand on the base; its waist is not cut, so other faces looking down
+            // (under a cape, a raised foot) are left for the user to name
+            if (kind == SocketKind.Waist && fullBody)
+            {
+                kind = region.Centroid.Z - min.Z <= FeetToleranceMm ? SocketKind.Base : SocketKind.Custom;
+            }
             // each named joint once (the largest face wins); repeats become Custom
             if (kind != SocketKind.Custom && !used.Add(kind))
             {
@@ -189,6 +301,43 @@ public static class SocketFinder
             result.Add(new SocketProposal(new Socket(kind, region.Centroid, n, UpFor(n)).Normalized(), region.Area, region.Radius));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Which faces of an arm are the shoulder and the wrist (-1 for none). With a side in the name,
+    /// the shoulder is the largest face looking towards the body (a left arm hangs on the +X side,
+    /// so its shoulder looks -X), preferring faces that look straight at it; otherwise, or if no
+    /// face does, the largest face. The wrist is the lowest face looking down, or else the largest
+    /// other face not looking towards the body; with neither, an estimated wrist is added later.
+    /// </summary>
+    private static (int Shoulder, int Hand) ArmJoints(List<Region> regions, SocketKind? nameSide)
+    {
+        bool TowardsBody(Region r) => nameSide == SocketKind.ShoulderLeft ? r.Normal.X < -0.5f
+            : nameSide == SocketKind.ShoulderRight && r.Normal.X > 0.5f;
+
+        if (regions.Count == 0)
+        {
+            return (-1, -1);
+        }
+        // a face looking straight at the body beats a larger slanted one (a sleeve edge, a pouch)
+        var shoulder = regions.FindIndex(r => TowardsBody(r) && MathF.Abs(r.Normal.X) >= StraightCos);
+        if (shoulder < 0)
+        {
+            shoulder = Math.Max(regions.FindIndex(TowardsBody), 0);
+        }
+        var hand = -1;
+        for (var i = 0; i < regions.Count; i++)
+        {
+            if (i != shoulder && regions[i].Normal.Z < -0.5f && (hand < 0 || regions[i].Centroid.Z < regions[hand].Centroid.Z))
+            {
+                hand = i;
+            }
+        }
+        if (hand < 0)
+        {
+            hand = Enumerable.Range(0, regions.Count).FirstOrDefault(i => i != shoulder && !TowardsBody(regions[i]), -1);
+        }
+        return (shoulder, hand);
     }
 
     private static SocketKind FromDirection(Vector3 n, SocketKind up, SocketKind down, SocketKind back, bool sidesAreShoulders)

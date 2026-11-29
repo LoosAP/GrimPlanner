@@ -3,11 +3,11 @@
   "lists": {
     "chapterCategory": [
       "Characters", "Legion Consuls", "Squads & Kits", "Torsos, Legs & Pauldrons", "Heads", "Weapons",
-      "Backpacks", "Vehicles", "Decoration", "Successors"
+      "Backpacks", "Vehicles", "Decoration", "Successors", "Pauldrons"
     ],
     "universalCategory": [
       "Weapons & Shields", "Vehicle Weapons", "Backpacks", "Heads", "Legs & Torsos", "Hands & Arms",
-      "Bases & Bits", "Models", "Vehicles & Walkers"
+      "Bases & Bits", "Models", "Kits", "Pauldrons", "Vehicles & Walkers"
     ]
   },
   "rules": [

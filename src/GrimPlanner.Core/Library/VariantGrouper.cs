@@ -46,7 +46,9 @@ public static class VariantGrouper
     /// <param name="modelRoot">Folder of the model (or the folder holding a single-file model).</param>
     /// <param name="files">Model files with their sizes, full paths.</param>
     /// <param name="idPrefix">Prefix for part ids (the model id).</param>
-    public static List<PartEntry> Group(string modelRoot, IEnumerable<(string Path, long Size)> files, string idPrefix)
+    /// <param name="modelName">The model's name, a hint for parts whose own name says nothing.</param>
+    /// <param name="category">The model's library category tag, if any (see <see cref="PartClassifier.Classify"/>).</param>
+    public static List<PartEntry> Group(string modelRoot, IEnumerable<(string Path, long Size)> files, string idPrefix, string modelName = "", string category = "")
     {
         var groups = new Dictionary<string, List<(string Path, long Size, VariantKind Kind, string SubFolder)>>(StringComparer.Ordinal);
         var order = new List<string>();
@@ -74,7 +76,7 @@ public static class VariantGrouper
                 .ThenBy(m => m.Path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             var main = members[0];
-            var (type, keywords) = PartClassifier.Classify(Path.GetFileName(main.Path), main.SubFolder);
+            var (type, keywords) = PartClassifier.Classify(Path.GetFileName(main.Path), main.SubFolder, modelName, category);
             parts.Add(new PartEntry
             {
                 Id = $"{idPrefix}#{key}",

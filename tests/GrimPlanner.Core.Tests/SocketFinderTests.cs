@@ -34,6 +34,36 @@ public sealed class SocketFinderTests
         return proposals;
     }
 
+    /// <summary>A closed, finely tessellated ellipsoid: a part with no flat face at all.</summary>
+    private static MeshData Ellipsoid(Vector3 centre, Vector3 radii)
+    {
+        var triangles = new List<(Vector3, Vector3, Vector3)>();
+        const int rings = 30, segments = 60;
+        Vector3 P(int ring, int segment)
+        {
+            var theta = MathF.PI * ring / rings;
+            var phi = MathF.Tau * segment / segments;
+            return centre + new Vector3(MathF.Sin(theta) * MathF.Cos(phi), MathF.Sin(theta) * MathF.Sin(phi), MathF.Cos(theta)) * radii;
+        }
+        for (var r = 0; r < rings; r++)
+        {
+            for (var s = 0; s < segments; s++)
+            {
+                triangles.Add((P(r, s), P(r + 1, s), P(r + 1, s + 1)));
+                triangles.Add((P(r, s), P(r + 1, s + 1), P(r, s + 1)));
+            }
+        }
+        return StlReader.Read(new MemoryStream(StlFiles.Binary(triangles, header: "binary")));
+    }
+
+    /// <summary>A flat face as the region finder reports it.</summary>
+    private static SocketFinder.Region Face(float x, float y, float z, Vector3 normal, float area) =>
+        new(area, new Vector3(x, y, z), Vector3.Normalize(normal), MathF.Sqrt(area / MathF.PI), 1f);
+
+    private static List<SocketKind> LabelKinds(PartType type, string name, float height, params SocketFinder.Region[] faces) =>
+        SocketFinder.Label(faces.ToList(), type, name, new Vector3(0, 0, height / 2), new Vector3(-5, -5, 0), new Vector3(5, 5, height))
+            .Select(p => p.Socket.Kind).ToList();
+
     [Fact]
     public void Torso_cut_faces_become_neck_and_waist()
     {
@@ -99,7 +129,7 @@ public sealed class SocketFinderTests
         }
         var sphere = StlReader.Read(new MemoryStream(StlFiles.Binary(triangles, header: "binary")));
 
-        Assert.Empty(SocketFinder.Propose(sphere, PartType.Body, "orb"));
+        Assert.DoesNotContain(SocketFinder.Propose(sphere, PartType.Body, "orb"), s => s.AreaMm2 > 0);
     }
 
     [Fact]
@@ -128,6 +158,195 @@ public sealed class SocketFinderTests
 
         Assert.True(Vector3.Distance(new Vector3(0, 0, 26), neck.Socket.Position) < 0.2f, neck.Socket.Position.ToString());
         Assert.Equal("estimated", neck.Socket.Label);
+    }
+
+    [Fact]
+    public void Named_arm_shoulder_is_the_face_looking_straight_at_the_body_not_the_largest()
+    {
+        // LeftArmVet2.0: a larger slanted face used to win the shoulder and the real joint became the hand
+        var left = LabelKinds(PartType.Arm, "LeftArmVet2.0", 13,
+            Face(1.5f, -2.6f, 9.5f, new Vector3(-0.73f, -0.29f, 0.62f), 14.9f),
+            Face(0, -2.6f, 9.7f, -Vector3.UnitX, 13.7f));
+        var right = LabelKinds(PartType.Arm, "Arm_readyA_R", 13,
+            Face(-1.5f, 0, 9.5f, new Vector3(0.73f, 0.29f, 0.62f), 14.9f),
+            Face(0, 0, 9.7f, Vector3.UnitX, 13.7f));
+
+        // the slanted face looks towards the body too, so it is not the wrist either
+        Assert.Equal(new[] { SocketKind.Custom, SocketKind.ShoulderLeft }, left);
+        Assert.Equal(new[] { SocketKind.Custom, SocketKind.ShoulderRight }, right);
+    }
+
+    [Fact]
+    public void Named_arm_without_a_face_towards_the_body_keeps_the_largest_face_as_shoulder()
+    {
+        var kinds = LabelKinds(PartType.Arm, "Arm_L", 13,
+            Face(0, -4, 6, -Vector3.UnitY, 10),
+            Face(0, 0, 0, -Vector3.UnitZ, 6));
+
+        Assert.Equal(new[] { SocketKind.ShoulderLeft, SocketKind.Hand }, kinds);
+    }
+
+    [Fact]
+    public void Arm_wrist_is_the_lowest_face_looking_down()
+    {
+        var kinds = LabelKinds(PartType.Arm, "Arm_L", 13,
+            Face(-4, 0, 11, -Vector3.UnitX, 12),
+            Face(0, -4, 6, -Vector3.UnitY, 10),
+            Face(0, 0, 5, -Vector3.UnitZ, 8),
+            Face(0, 1, 0.5f, -Vector3.UnitZ, 4));
+
+        Assert.Equal(new[] { SocketKind.ShoulderLeft, SocketKind.Custom, SocketKind.Custom, SocketKind.Hand }, kinds);
+    }
+
+    [Theory]
+    [InlineData("Hand grip", PartType.Arm)]
+    [InlineData("bolt pistol hand", PartType.Arm)]
+    [InlineData("hands", PartType.Weapon)]
+    [InlineData("fist", PartType.Arm)]
+    [InlineData("Gauntlet", PartType.Weapon)]
+    public void Separate_hand_joins_an_arm_at_its_largest_face(string name, PartType type)
+    {
+        var kinds = LabelKinds(type, name, 5,
+            Face(-2.7f, 0, 3.3f, -Vector3.UnitX, 4.3f),
+            Face(0, 0, 5, Vector3.UnitZ, 4.1f));
+
+        Assert.Equal(new[] { SocketKind.Hand, SocketKind.Custom }, kinds);
+    }
+
+    [Theory]
+    [InlineData("PowerFist R", 19.8f)]   // too long for a separate hand: a whole arm
+    [InlineData("Gauntlet R", 17.7f)]
+    [InlineData("chainaxe hand R", 20)]  // an arm holding a weapon
+    public void Fists_and_long_hand_parts_keep_the_arm_rules(string name, float height)
+    {
+        var kinds = LabelKinds(PartType.Arm, name, height,
+            Face(4, 0, height - 2, Vector3.UnitX, 12),
+            Face(0, 0, 0, -Vector3.UnitZ, 6));
+
+        Assert.Equal(new[] { SocketKind.ShoulderRight, SocketKind.Hand }, kinds);
+    }
+
+    [Fact]
+    public void Arm_named_for_its_hand_is_still_an_arm()
+    {
+        var kinds = LabelKinds(PartType.Arm, "Arm_fist_R", 13,
+            Face(4, 0, 11, Vector3.UnitX, 12),
+            Face(0, 0, 0, -Vector3.UnitZ, 6));
+
+        Assert.Equal(new[] { SocketKind.ShoulderRight, SocketKind.Hand }, kinds);
+    }
+
+    [Fact]
+    public void Full_body_stands_on_a_base_while_a_torso_has_a_waist()
+    {
+        var feet = Face(-3, -3, 0.2f, -Vector3.UnitZ, 15);
+        var otherFoot = Face(3, -3, 0.3f, -Vector3.UnitZ, 6);
+        var neck = Face(0, 2, 34.5f, Vector3.UnitZ, 5);
+
+        // the faces are at the same height above the bottom; only the part's height differs
+        Assert.Equal(new[] { SocketKind.Base, SocketKind.Custom, SocketKind.Neck }, LabelKinds(PartType.Body, "FixedBodyFullFINAL", 35, feet, otherFoot, neck));
+        Assert.Equal(new[] { SocketKind.Waist, SocketKind.Custom }, LabelKinds(PartType.Body, "torso", 14, feet, otherFoot));
+    }
+
+    [Fact]
+    public void Full_body_has_no_waist_and_its_feet_may_sit_a_little_above_the_bottom()
+    {
+        // smash-captain body: feet at 0 and a second face looking down at 4.9 mm
+        var smash = LabelKinds(PartType.Body, "body", 38.6f, Face(0, 0, 0, -Vector3.UnitZ, 10), Face(2, 2, 4.9f, -Vector3.UnitZ, 8));
+        // binalt termi body: the feet face is 1.3 mm above the lowest point
+        var binalt = LabelKinds(PartType.Body, "binalt termi body", 49, Face(0, 0, 1.3f, -Vector3.UnitZ, 10));
+        var raised = LabelKinds(PartType.FullModel, "complete", 35, Face(0, 0, 12, -Vector3.UnitZ, 10));
+
+        Assert.Equal(new[] { SocketKind.Base, SocketKind.Custom }, smash);
+        Assert.Equal(new[] { SocketKind.Base }, binalt);
+        Assert.Equal(new[] { SocketKind.Custom }, raised);
+    }
+
+    [Theory]
+    [InlineData("agapito torso2", SocketKind.Waist)]
+    [InlineData("Soukhounou Torso cape", SocketKind.Waist)]
+    [InlineData("chest plate", SocketKind.Waist)]
+    [InlineData("CARAPACE LEFT SIDE (OPTIONAL)", SocketKind.Waist)]
+    [InlineData("torso and legs", SocketKind.Base)]
+    [InlineData("termi body", SocketKind.Base)]
+    public void Tall_part_named_a_torso_without_legs_keeps_its_waist(string name, SocketKind expected)
+    {
+        var kinds = LabelKinds(PartType.Body, name, 32, Face(0, 0, 0.3f, -Vector3.UnitZ, 10));
+
+        Assert.Equal(new[] { expected }, kinds);
+    }
+
+    [Fact]
+    public void Tall_torso_without_flat_ends_still_gets_an_estimated_waist()
+    {
+        var torso = Ellipsoid(new Vector3(0, 0, 16), new Vector3(8, 6, 16));
+
+        var sockets = SocketFinder.Propose(torso, PartType.Body, "Branne cata torso banner");
+
+        Assert.Equal(new[] { SocketKind.Neck, SocketKind.Waist }, sockets.Select(s => s.Socket.Kind));
+    }
+
+    [Fact]
+    public void Torso_without_flat_ends_gets_an_estimated_neck_on_top_and_waist_below()
+    {
+        var torso = Ellipsoid(new Vector3(1, 2, 10), new Vector3(5, 4, 7));
+
+        var sockets = SocketFinder.Propose(torso, PartType.Body, "primaris torso");
+
+        var neck = Assert.Single(sockets, s => s.Socket.Kind == SocketKind.Neck);
+        var waist = Assert.Single(sockets, s => s.Socket.Kind == SocketKind.Waist);
+        Assert.True(Vector3.Distance(new Vector3(1, 2, 17), neck.Socket.Position) < 0.1f, neck.Socket.Position.ToString());
+        Assert.True(Vector3.Distance(new Vector3(1, 2, 3), waist.Socket.Position) < 0.1f, waist.Socket.Position.ToString());
+        Assert.True(neck.Socket.Normal.Z > 0.99f && waist.Socket.Normal.Z < -0.99f);
+        // estimated sockets are told apart by a zero area and their label
+        Assert.All(new[] { neck, waist }, s =>
+        {
+            Assert.Equal(0f, s.AreaMm2);
+            Assert.Equal("estimated", s.Socket.Label);
+            Assert.True(s.RadiusMm > 0);
+        });
+    }
+
+    [Fact]
+    public void Tall_body_without_flat_faces_gets_no_estimated_waist()
+    {
+        var body = Ellipsoid(new Vector3(0, 0, 17.5f), new Vector3(6, 5, 17.5f));
+
+        var sockets = SocketFinder.Propose(body, PartType.Body, "body full");
+
+        Assert.Equal(new[] { SocketKind.Neck }, sockets.Select(s => s.Socket.Kind));
+    }
+
+    [Fact]
+    public void Arm_without_a_flat_wrist_gets_an_estimated_hand_at_the_bottom()
+    {
+        var arm = Ellipsoid(new Vector3(-2, 1, 8), new Vector3(3, 3, 7));
+
+        var sockets = SocketFinder.Propose(arm, PartType.Arm, "Arm_nohandA_L");
+
+        var hand = Assert.Single(sockets, s => s.Socket.Kind == SocketKind.Hand);
+        Assert.True(Vector3.Distance(new Vector3(-2, 1, 1), hand.Socket.Position) < 0.1f, hand.Socket.Position.ToString());
+        Assert.True(hand.Socket.Normal.Z < -0.99f);
+        Assert.Equal(0f, hand.AreaMm2);
+    }
+
+    [Fact]
+    public void Arm_with_a_flat_wrist_gets_no_estimated_hand()
+    {
+        var arm = Cylinder(new Vector3(0, 0, 0), Vector3.UnitX, radius: 3, length: 12);
+
+        var sockets = SocketFinder.Propose(arm, PartType.Arm, "Arm_readyA_R");
+
+        var hand = Assert.Single(sockets, s => s.Socket.Kind == SocketKind.Hand);
+        Assert.True(hand.AreaMm2 > 0);
+    }
+
+    [Fact]
+    public void Separate_hand_without_flat_faces_gets_no_estimated_hand()
+    {
+        var hand = Ellipsoid(new Vector3(0, 0, 3), new Vector3(2.5f, 2, 2.5f));
+
+        Assert.Empty(SocketFinder.Propose(hand, PartType.Arm, "Hand grip"));
     }
 
     [Fact]
