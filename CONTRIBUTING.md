@@ -20,9 +20,9 @@ Tick the box in the pull request template to agree. Pull requests without it wil
 
 | Path | What lives there |
 |---|---|
-| `src/GrimPlanner.Core` | All logic that doesn't need Godot: library scanning, part classification, search, STL reading, mesh reduction, settings. Plain .NET 8, fully unit-tested. |
+| `src/GrimPlanner.Core` | All logic that doesn't need Godot: library scanning, part classification, search, STL/OBJ/3MF reading, 3MF writing, mesh reduction, kitbash sockets and builds (`Kitbash/`), settings. Plain .NET 8, fully unit-tested. |
 | `tests/GrimPlanner.Core.Tests` | xUnit tests for Core. They generate their own tiny STL files; never commit real models (most are licensed for personal use only). |
-| `app` | The Godot 4 project: UI, 3D viewer, thumbnails. Thin layer over Core. |
+| `app` | The Godot 4 project: UI, 3D viewer, thumbnails, builder. Thin layer over Core. |
 | `docs` | Architecture, library conventions, user guide, roadmap. |
 
 ## Working on it

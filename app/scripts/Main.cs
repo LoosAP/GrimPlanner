@@ -1,7 +1,9 @@
+using GrimPlanner.App.Builder;
 using GrimPlanner.App.Services;
 using GrimPlanner.App.Ui;
 using GrimPlanner.App.Viewer;
 using GrimPlanner.Core.Cache;
+using GrimPlanner.Core.Kitbash;
 using GrimPlanner.Core.Library;
 using GrimPlanner.Core.Search;
 using GrimPlanner.Core.Settings;
@@ -37,6 +39,12 @@ public partial class Main : Control
     private Control _workspace = null!;
     private SettingsDialog _settingsDialog = null!;
     private FileDialog _firstFolderDialog = null!;
+    private KitbashStore? _store;
+    private string? _storeError;
+    private PartCache _partCache = null!;
+    private BuilderView? _builder;
+    private TabBar? _view;
+    private bool _inBuilder;
 
     public override void _Ready()
     {
@@ -51,6 +59,8 @@ public partial class Main : Control
         Localization.Use(_settings.Language);
         Theme = AppTheme.Build();
         _thumbnailCache = new ThumbnailCache(AppPaths.ThumbnailFolder);
+        _partCache = new PartCache();
+        OpenStoreIfNeeded();
         BuildUi();
         StartScan();
 
@@ -59,18 +69,45 @@ public partial class Main : Control
         {
             var select = Array.IndexOf(userArgs, "--select");
             var index = select >= 0 && select + 1 < userArgs.Length && int.TryParse(userArgs[select + 1], out var i) ? i : -1;
-            CaptureLater(userArgs[capture + 1], int.Parse(userArgs[capture + 2]), index);
+            var build = Array.IndexOf(userArgs, "--build-model");
+            var buildModel = build >= 0 && build + 1 < userArgs.Length ? userArgs[build + 1] : null;
+            var add = Array.IndexOf(userArgs, "--add-part");
+            var addPart = add >= 0 && add + 1 < userArgs.Length ? userArgs[add + 1] : null;
+            CaptureLater(userArgs[capture + 1], int.Parse(userArgs[capture + 2]), index, buildModel, addPart);
         }
     }
 
     private void RunSmokeTest() => GetTree().Quit(SmokeTest.Run());
 
+    public override void _ExitTree() => _store?.Dispose();
+
+    private bool BuilderAvailable => _settings.BuilderEnabled && _store is not null;
+
+    /// <summary>The builder database is opened only while the builder is switched on.</summary>
+    private void OpenStoreIfNeeded()
+    {
+        if (!_settings.BuilderEnabled || _store is not null)
+        {
+            return;
+        }
+        try
+        {
+            _store = new KitbashStore(AppPaths.KitbashDatabase);
+            _storeError = null;
+        }
+        catch (Exception error)
+        {
+            _storeError = error.Message; // the library still works; the builder stays off
+        }
+    }
+
     /// <summary>
     /// Developer aid for docs and checks without a desktop screenshot tool:
-    /// "-- --capture shot.png 4000 [--select 3]" waits for the scan, optionally selects a result,
-    /// waits the given milliseconds, saves the window as PNG and quits.
+    /// "-- --capture shot.png 4000 [--select 3] [--build-model "Name"]" waits for the scan,
+    /// optionally selects a result or opens a model in the builder, waits the given milliseconds,
+    /// saves the window as PNG and quits.
     /// </summary>
-    private async void CaptureLater(string path, int milliseconds, int selectIndex)
+    private async void CaptureLater(string path, int milliseconds, int selectIndex, string? buildModel, string? addPart)
     {
         while (_catalog.Models.Count == 0 && _settings.LibraryRoots.Count > 0)
         {
@@ -79,6 +116,21 @@ public partial class Main : Control
         if (selectIndex >= 0)
         {
             _results.Activate(selectIndex);
+        }
+        if (buildModel is not null && _builder is not null && _catalog.Models.FirstOrDefault(m => m.Name == buildModel) is { } model)
+        {
+            _inBuilder = true;
+            if (_view is not null)
+            {
+                _view.CurrentTab = 1;
+            }
+            UpdateEmptyState();
+            _builder.StartFromModel(model);
+            if (addPart is not null)
+            {
+                await ToSignal(GetTree().CreateTimer(milliseconds / 2000.0), SceneTreeTimer.SignalName.Timeout);
+                _builder.AddPartByName(addPart);
+            }
         }
         await ToSignal(GetTree().CreateTimer(milliseconds / 1000.0), SceneTreeTimer.SignalName.Timeout);
         QueueRedraw(); // low-processor mode only draws when something changed
@@ -112,6 +164,17 @@ public partial class Main : Control
 
         _workspace = BuildWorkspace();
         layout.AddChild(_workspace);
+
+        var carried = _builder?.CurrentBuild;
+        _builder = null;
+        _partCache.DisplayLimit = PreviewBudget.TriangleLimit(_settings, RenderingServer.GetVideoAdapterName());
+        if (BuilderAvailable)
+        {
+            _builder = new BuilderView();
+            _builder.Setup(_store!, _partCache, () => _catalog, () => _search, () => _settings);
+            _builder.Restore(carried); // a language change keeps the build being edited
+            layout.AddChild(_builder);
+        }
 
         _emptyState = BuildEmptyState();
         layout.AddChild(_emptyState);
@@ -159,6 +222,22 @@ public partial class Main : Control
         title.AddThemeColorOverride("font_color", AppTheme.Accent);
         row.AddChild(title);
         row.AddChild(new VSeparator());
+
+        _view = null;
+        if (BuilderAvailable)
+        {
+            _view = new TabBar { ClipTabs = false };
+            _view.AddTab(Localization.T("view.library"));
+            _view.AddTab(Localization.T("view.builder"));
+            _view.CurrentTab = _inBuilder ? 1 : 0;
+            _view.TabChanged += tab =>
+            {
+                _inBuilder = tab == 1;
+                UpdateEmptyState();
+            };
+            row.AddChild(_view);
+            row.AddChild(new VSeparator());
+        }
 
         _searchBox = new LineEdit
         {
@@ -240,6 +319,21 @@ public partial class Main : Control
         };
         side.AddChild(_viewer);
         _details.FileChosen += path => _viewer.ShowFile(path);
+        _details.BuildRequested += model =>
+        {
+            if (_builder is null)
+            {
+                return;
+            }
+            _inBuilder = true;
+            if (_view is not null)
+            {
+                _view.CurrentTab = 1;
+            }
+            UpdateEmptyState();
+            _builder.StartFromModel(model);
+        };
+        _details.CanBuild = () => BuilderAvailable;
         return outer;
     }
 
@@ -264,8 +358,21 @@ public partial class Main : Control
     private void UpdateEmptyState()
     {
         var empty = _settings.LibraryRoots.Count == 0;
-        _emptyState.Visible = empty;
-        _workspace.Visible = !empty;
+        var builder = _inBuilder && _builder is not null;
+        _emptyState.Visible = empty && !builder;
+        _workspace.Visible = !empty && !builder;
+        if (_builder is not null)
+        {
+            _builder.Visible = builder;
+        }
+        // the library's search and filters mean nothing in the builder
+        foreach (var control in new Control?[] { _searchBox, _mode, _type })
+        {
+            if (control is not null)
+            {
+                control.Visible = !builder;
+            }
+        }
     }
 
     private async void StartScan()
@@ -352,6 +459,10 @@ public partial class Main : Control
             shown = models.Count;
         }
         var summary = Localization.T("status.ready", _catalog.Models.Count, _catalog.Parts.Count) + "    " + Localization.T("status.results", shown);
+        if (_storeError is not null && _settings.BuilderEnabled)
+        {
+            summary += "    " + Localization.T("status.builder_off", _storeError);
+        }
         if (_catalog.Warnings.Count > 0)
         {
             summary += "    " + Localization.T("status.warning", _catalog.Warnings[0]);
@@ -363,12 +474,16 @@ public partial class Main : Control
     {
         var rootsChanged = !updated.LibraryRoots.SequenceEqual(_settings.LibraryRoots, StringComparer.OrdinalIgnoreCase);
         var languageChanged = updated.Language != _settings.Language;
+        var builderChanged = updated.BuilderEnabled != _settings.BuilderEnabled;
         _settings = updated;
         SaveSettings();
-        if (languageChanged)
+        _partCache.DisplayLimit = PreviewBudget.TriangleLimit(_settings, RenderingServer.GetVideoAdapterName());
+        if (languageChanged || builderChanged)
         {
             Localization.Use(_settings.Language);
-            BuildUi();          // every label is rebuilt in the new language
+            _inBuilder &= _settings.BuilderEnabled;
+            OpenStoreIfNeeded();
+            BuildUi();          // every label is rebuilt in the new language, the builder added or removed
             if (_catalog.Models.Count > 0 && !rootsChanged)
             {
                 _tree.Build(_catalog);

@@ -102,8 +102,8 @@ public sealed class ModelEntry
 
     /// <summary>
     /// The part that stands for the whole model in thumbnails and the first preview: a part marked
-    /// as the complete miniature, otherwise the biggest body, otherwise the biggest STL. (In kits
-    /// the biggest file is often a weapon arm, so size alone picks badly.)
+    /// as the complete miniature, otherwise the biggest body, otherwise the biggest file the preview
+    /// can open (STL, OBJ, 3MF). In kits the biggest file is often a weapon arm, so size alone picks badly.
     /// </summary>
     public PartEntry? MainPart =>
         Parts.FirstOrDefault(p => p.Type == PartType.FullModel && IsStl(p))

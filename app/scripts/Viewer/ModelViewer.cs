@@ -99,28 +99,14 @@ public partial class ModelViewer : SubViewportContainer
 
     public override void _GuiInput(InputEvent @event)
     {
-        switch (@event)
+        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, DoubleClick: true })
         {
-            case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true }:
-                _scene.Zoom(0.9f);
-                AcceptEvent();
-                break;
-            case InputEventMouseButton { ButtonIndex: MouseButton.WheelDown, Pressed: true }:
-                _scene.Zoom(1.1f);
-                AcceptEvent();
-                break;
-            case InputEventMouseButton { ButtonIndex: MouseButton.Left, DoubleClick: true }:
-                _scene.Frame();
-                AcceptEvent();
-                break;
-            case InputEventMouseMotion motion when (motion.ButtonMask & MouseButtonMask.Left) != 0:
-                _scene.Orbit(-motion.Relative.X * 0.01f, -motion.Relative.Y * 0.01f);
-                AcceptEvent();
-                break;
-            case InputEventMouseMotion motion when (motion.ButtonMask & (MouseButtonMask.Right | MouseButtonMask.Middle)) != 0:
-                _scene.Pan(motion.Relative);
-                AcceptEvent();
-                break;
+            _scene.Frame();
+            AcceptEvent();
+        }
+        else if (OrbitInput.Handle(_scene, @event))
+        {
+            AcceptEvent();
         }
     }
 }

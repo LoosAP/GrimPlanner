@@ -11,18 +11,27 @@ English and Hungarian UI, user layout file. CI on every push to main and on pull
 Linux and macOS, and exported builds for all three (the exported Linux build runs its smoke test; the
 macOS build has not been tried on a Mac yet).
 
-## v0.2: Assembly
+## v0.2: Assembly (done)
 
-- Named attachment points (neck, left/right shoulder, hand, waist, backpack) per part. GrimPlanner proposes
-  them from the cut surfaces; you correct them once and they are saved.
-- Parts snap to points; fine-tune with move/rotate gizmos; good fits are remembered.
-- Interchangeable weapons: swap any arm or weapon that fits the socket.
-- Named Characters open pre-assembled with a variant picker; their weapons can be swapped too.
-- Saved assemblies ("unit recipes") in a local database (SQLite).
-- Export the parts of a unit, oriented and laid out on a plate, as 3MF for Bambu Studio / OrcaSlicer.
-- 3MF and OBJ preview.
+- Sockets (neck, left/right shoulder, hand, waist, back, base) per part, proposed from the flat cut faces;
+  you correct them once (change the kind, delete, place new ones by clicking) and they are saved.
+- Parts snap to sockets and can be turned around the joint; move/rotate gizmo for free placement (Ctrl snaps
+  to 1 mm / 15°).
+- Swap a part for another; it snaps to the same socket when it has one of the same kind.
+- Kits exported in their assembled pose are put together automatically, loadout by loadout; complete
+  figures are used as they are. Kits laid out for printing are
+  assembled once by hand and saved as the model's preset, which opens next time.
+- Builds and sockets in a local SQLite database; `.grimunit` files to share a build with its sockets.
+- 3MF export of a build's parts in their print orientation, laid out on plates of the configured size.
+- OBJ and 3MF preview.
+- The builder can be switched off in Settings.
 
-## v0.3: Painting
+Known limits: socket proposals are a starting point, not always right (hollow necks get an estimated neck
+under the head, some shoulders are missed); left and right are judged from a front view facing -Y.
+Auto-assembly treats a kit whose parts are all centred on the origin as a print layout, so such a kit
+that is actually stacked in place has to be assembled by hand.
+
+## v0.3: Painting (next)
 
 - Region detection on each part (by edges and curvature); you fix the role of a region (armour, trim,
   lens, weapon, cloth, metal, ...) and it is saved per part.

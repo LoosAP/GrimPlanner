@@ -1,0 +1,1142 @@
+using GrimPlanner.App.Services;
+using GrimPlanner.App.Viewer;
+using GrimPlanner.Core.Kitbash;
+using GrimPlanner.Core.Library;
+using GrimPlanner.Core.Mesh;
+using GrimPlanner.Core.Search;
+using GrimPlanner.Core.Settings;
+using Godot;
+using NVector3 = System.Numerics.Vector3;
+
+namespace GrimPlanner.App.Builder;
+
+/// <summary>
+/// The builder workspace: saved builds and the part tree on the left, the 3D view in the middle,
+/// and on the right the selected part (snap to a socket, turn, unsnap, remove), its sockets
+/// (proposed or saved, editable) and a part picker to add or swap parts.
+/// </summary>
+public partial class BuilderView : HSplitContainer
+{
+    private KitbashStore _store = null!;
+    private PartCache _cache = null!;
+    private Func<Catalog> _catalog = null!;
+    private Func<CatalogSearch> _search = null!;
+    private Func<AppSettings> _settings = null!;
+
+    private Build? _build;
+    private BuildNode? _selected;
+    private readonly Dictionary<string, (List<Socket> Sockets, bool Saved)> _sockets = new(StringComparer.OrdinalIgnoreCase);
+    private bool _placingSocket;
+    private int _socketIndex = -1;
+    private Transform3D _dragStart;
+    private bool _orbiting;
+    private bool _fillingTree; // selecting a row while rebuilding the tree must not select again
+    private readonly List<(BuildNode Node, Socket Socket)> _parentChoices = new();
+    private readonly List<PartEntry> _pickerParts = new();
+
+    private ItemList _builds = null!;
+    private Tree _tree = null!;
+    private SubViewportContainer _viewport = null!;
+    private BuilderScene _scene = null!;
+    private LineEdit _name = null!;
+    private Label _status = null!;
+    private Label _partTitle = null!;
+    private OptionButton _parentSocket = null!;
+    private OptionButton _ownSocket = null!;
+    private HSlider _roll = null!;
+    private ItemList _socketList = null!;
+    private OptionButton _socketKind = null!;
+    private LineEdit _pickerSearch = null!;
+    private OptionButton _pickerScope = null!;
+    private ItemList _picker = null!;
+    private Button _savePreset = null!;
+    private FileDialog _exportDialog = null!;
+    private FileDialog _unitSaveDialog = null!;
+    private FileDialog _unitOpenDialog = null!;
+
+    /// <summary>The build being edited, so a rebuilt interface (language change) can carry it over.</summary>
+    public Build? CurrentBuild => _build;
+
+    private Build? _restore;
+
+    /// <summary>Opens this build as soon as the view is ready (used after the interface is rebuilt).</summary>
+    public void Restore(Build? build) => _restore = build;
+
+    public void Setup(KitbashStore store, PartCache cache, Func<Catalog> catalog, Func<CatalogSearch> search, Func<AppSettings> settings)
+    {
+        _store = store;
+        _cache = cache;
+        _catalog = catalog;
+        _search = search;
+        _settings = settings;
+    }
+
+    public override void _Ready()
+    {
+        SizeFlagsVertical = SizeFlags.ExpandFill;
+        SplitOffsets = new[] { 240 };
+
+        AddChild(BuildLeft());
+        var right = new HSplitContainer { SplitOffsets = new[] { -360 } };
+        AddChild(right);
+        right.AddChild(BuildViewport());
+        right.AddChild(BuildInspector());
+        RefreshBuildList();
+        ShowSelection();
+        if (_restore is { } restore)
+        {
+            _restore = null;
+            CallDeferred(MethodName.OpenDeferred);
+            _pendingOpen = restore;
+        }
+    }
+
+    private Build? _pendingOpen;
+
+    private void OpenDeferred()
+    {
+        if (_pendingOpen is { } build)
+        {
+            _pendingOpen = null;
+            Open(build);
+        }
+    }
+
+    // ---------- layout ----------
+
+    private Control BuildLeft()
+    {
+        var box = Column(240);
+        box.AddChild(Heading("builder.builds"));
+        _builds = new ItemList { CustomMinimumSize = new Vector2(0, 160), SelectMode = ItemList.SelectModeEnum.Single };
+        _builds.ItemActivated += index => OpenSaved((int)index);
+        box.AddChild(_builds);
+        var row = new HBoxContainer();
+        row.AddChild(SmallButton("builder.open", () => OpenSaved(Selected(_builds))));
+        row.AddChild(SmallButton("builder.delete", DeleteSaved));
+        row.AddChild(SmallButton("builder.new", NewBuild));
+        box.AddChild(row);
+        box.AddChild(new HSeparator());
+        box.AddChild(Heading("builder.parts"));
+        _tree = new Tree { HideRoot = true, SizeFlagsVertical = SizeFlags.ExpandFill };
+        _tree.ItemSelected += () =>
+        {
+            if (!_fillingTree && _tree.GetSelected() is { } item && Guid.TryParse(item.GetMetadata(0).AsString(), out var id))
+            {
+                Select(_build?.Find(id));
+            }
+        };
+        box.AddChild(_tree);
+        return Wrap(box);
+    }
+
+    private Control BuildViewport()
+    {
+        var column = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var bar = new HBoxContainer();
+        _name = new LineEdit { PlaceholderText = Localization.T("builder.name"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _name.TextChanged += text =>
+        {
+            if (_build is not null)
+            {
+                _build.Name = text;
+            }
+        };
+        bar.AddChild(_name);
+        bar.AddChild(SmallButton("builder.save", () => Save(preset: false)));
+        _savePreset = SmallButton("builder.save_preset", () => Save(preset: true));
+        bar.AddChild(_savePreset);
+        bar.AddChild(SmallButton("builder.export_3mf", () => _exportDialog.PopupCentered(new Vector2I(800, 560))));
+        bar.AddChild(SmallButton("builder.export_unit", () => _unitSaveDialog.PopupCentered(new Vector2I(800, 560))));
+        bar.AddChild(SmallButton("builder.import_unit", () => _unitOpenDialog.PopupCentered(new Vector2I(800, 560))));
+        column.AddChild(bar);
+
+        _viewport = new SubViewportContainer { Stretch = true, SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Stop };
+        var subViewport = new SubViewport { OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa4X, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
+        _viewport.AddChild(subViewport);
+        _scene = new BuilderScene();
+        subViewport.AddChild(_scene);
+        _viewport.GuiInput += OnViewportInput;
+        column.AddChild(_viewport);
+
+        _status = new Label();
+        _status.AddThemeColorOverride("font_color", AppTheme.Muted);
+        column.AddChild(_status);
+
+        _exportDialog = SaveDialog("*.3mf ; 3MF", file => ExportThreeMf(file));
+        _unitSaveDialog = SaveDialog("*.grimunit ; GrimPlanner unit", file => ExportUnit(file));
+        _unitOpenDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Filters = new[] { "*.grimunit ; GrimPlanner unit" } };
+        _unitOpenDialog.FileSelected += file => ImportUnit(file);
+        AddChild(_unitOpenDialog);
+        return column;
+    }
+
+    private Control BuildInspector()
+    {
+        var box = Column(340);
+        _partTitle = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _partTitle.AddThemeFontSizeOverride("font_size", 17);
+        box.AddChild(_partTitle);
+
+        box.AddChild(Heading("builder.attach"));
+        box.AddChild(Row("builder.parent_socket", _parentSocket = new OptionButton()));
+        _parentSocket.ItemSelected += _ => FillOwnSockets();
+        box.AddChild(Row("builder.own_socket", _ownSocket = new OptionButton()));
+        var attachRow = new HBoxContainer();
+        attachRow.AddChild(SmallButton("builder.snap", Snap));
+        attachRow.AddChild(SmallButton("builder.detach", Detach));
+        attachRow.AddChild(SmallButton("builder.remove", RemoveSelected));
+        box.AddChild(attachRow);
+        _roll = new HSlider { MinValue = -180, MaxValue = 180, Step = 5, TooltipText = Localization.T("builder.roll") };
+        _roll.ValueChanged += _ => Reroll();
+        box.AddChild(Row("builder.roll", _roll));
+
+        box.AddChild(new HSeparator());
+        box.AddChild(Heading("builder.sockets"));
+        _socketList = new ItemList { CustomMinimumSize = new Vector2(0, 110), SelectMode = ItemList.SelectModeEnum.Single };
+        _socketList.ItemSelected += index =>
+        {
+            _socketIndex = (int)index;
+            if (CurrentSockets() is { } list && _socketIndex < list.Count)
+            {
+                _socketKind.Select((int)list[_socketIndex].Kind);
+            }
+            ShowSockets();
+        };
+        box.AddChild(_socketList);
+        _socketKind = new OptionButton();
+        foreach (var kind in Enum.GetValues<SocketKind>())
+        {
+            _socketKind.AddItem(Localization.T("socket." + kind), (int)kind);
+        }
+        _socketKind.ItemSelected += index => SetSocketKind((SocketKind)_socketKind.GetItemId((int)index));
+        box.AddChild(Row("builder.socket_kind", _socketKind));
+        var socketRow = new HBoxContainer();
+        socketRow.AddChild(SmallButton("builder.add_socket", () =>
+        {
+            _placingSocket = _selected is not null;
+            SetStatus("builder.click_to_place");
+        }));
+        socketRow.AddChild(SmallButton("builder.delete_socket", DeleteSocket));
+        socketRow.AddChild(SmallButton("builder.save_sockets", SaveSockets));
+        socketRow.AddChild(SmallButton("builder.propose", ProposeAgain));
+        box.AddChild(socketRow);
+
+        box.AddChild(new HSeparator());
+        box.AddChild(Heading("builder.picker"));
+        var pickerBar = new HBoxContainer();
+        _pickerSearch = new LineEdit { PlaceholderText = Localization.T("toolbar.search"), SizeFlagsHorizontal = SizeFlags.ExpandFill, ClearButtonEnabled = true };
+        _pickerSearch.TextChanged += _ => FillPicker();
+        pickerBar.AddChild(_pickerSearch);
+        _pickerScope = new OptionButton();
+        _pickerScope.AddItem(Localization.T("builder.scope_model"));
+        _pickerScope.AddItem(Localization.T("builder.scope_library"));
+        _pickerScope.ItemSelected += _ => FillPicker();
+        pickerBar.AddChild(_pickerScope);
+        box.AddChild(pickerBar);
+        _picker = new ItemList { SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 140), SelectMode = ItemList.SelectModeEnum.Single };
+        _picker.ItemActivated += index => AddPart((int)index);
+        box.AddChild(_picker);
+        var pickRow = new HBoxContainer();
+        pickRow.AddChild(SmallButton("builder.add", () => AddPart(Selected(_picker))));
+        pickRow.AddChild(SmallButton("builder.swap", () => SwapPart(Selected(_picker))));
+        box.AddChild(pickRow);
+        return Wrap(box);
+    }
+
+    // ---------- opening and saving ----------
+
+    /// <summary>Opens a library model: its preset if there is one, else a new build from its loadouts.</summary>
+    public async void StartFromModel(ModelEntry model)
+    {
+        SetStatus("builder.starting");
+        try
+        {
+            if (_store.GetPreset(model.Id) is { } preset)
+            {
+                Open(preset);
+                SetStatus("builder.opened_preset");
+                return;
+            }
+            var result = await Task.Run(() => BuildStarter.Start(model, _cache.BoundsOf, _cache.KeyOf));
+            if (!IsInstanceValid(this))
+            {
+                return;
+            }
+            Open(result.Build);
+            _status.Text = result.Layout == KitLayout.AssembledPose
+                ? Localization.T("builder.auto_assembled", result.Build.Nodes.Count, string.IsNullOrEmpty(result.Loadout) ? model.Name : result.Loadout)
+                : Localization.T("builder.print_layout");
+        }
+        catch (Exception error)
+        {
+            _status.Text = Localization.T("status.warning", error.Message);
+        }
+    }
+
+    private void Open(Build build)
+    {
+        _build = build;
+        _name.Text = build.Name;
+        _savePreset.Disabled = build.ModelId is null;
+        _scene.Clear();
+        _scene.Sync(build, _cache, frame: true);
+        Select(build.Root);
+        _pickerScope.Select(build.ModelId is null ? 1 : 0);
+        FillPicker();
+        _ = RelocateThenLoadSockets(build);
+    }
+
+    /// <summary>Finds moved part files first, so their sockets load from the right place.</summary>
+    private async Task RelocateThenLoadSockets(Build build)
+    {
+        try
+        {
+            await RelocateMissing(build);
+            if (IsInstanceValid(this) && _build == build)
+            {
+                await LoadAllSockets();
+            }
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    /// <summary>Parts of a saved build whose files moved are found again by content.</summary>
+    private async Task RelocateMissing(Build build)
+    {
+        var missing = build.Nodes.Where(n => !System.IO.File.Exists(n.FilePath)).ToList();
+        if (missing.Count == 0)
+        {
+            return;
+        }
+        var roots = _settings().LibraryRoots.ToList(); // read on the main thread, used on a worker
+        foreach (var node in missing)
+        {
+            if (await Task.Run(() => Locate(node, roots)) is { } found)
+            {
+                node.FilePath = found;
+            }
+        }
+        if (IsInstanceValid(this) && _build == build)
+        {
+            Refresh();
+        }
+    }
+
+    private void NewBuild() => Open(new Build { Name = Localization.T("builder.untitled") });
+
+    private void Save(bool preset)
+    {
+        if (_build is null)
+        {
+            return;
+        }
+        _build.IsPreset = preset && _build.ModelId is not null;
+        _store.SaveBuild(_build);
+        RefreshBuildList();
+        SetStatus(preset ? "builder.saved_preset" : "builder.saved");
+    }
+
+    private void OpenSaved(int index)
+    {
+        var builds = _store.ListBuilds();
+        if (index >= 0 && index < builds.Count && _store.GetBuild(builds[index].Id) is { } build)
+        {
+            Open(build);
+        }
+    }
+
+    private void DeleteSaved()
+    {
+        var builds = _store.ListBuilds();
+        var index = Selected(_builds);
+        if (index < 0 || index >= builds.Count)
+        {
+            return;
+        }
+        var confirm = new ConfirmationDialog { DialogText = Localization.T("builder.confirm_delete", builds[index].Name) };
+        confirm.Confirmed += () =>
+        {
+            _store.DeleteBuild(builds[index].Id);
+            RefreshBuildList();
+            confirm.QueueFree();
+        };
+        confirm.Canceled += () => confirm.QueueFree();
+        AddChild(confirm);
+        confirm.PopupCentered();
+    }
+
+    private void RefreshBuildList()
+    {
+        if (_store is null)
+        {
+            return;
+        }
+        _builds.Clear();
+        foreach (var summary in _store.ListBuilds())
+        {
+            var label = summary.IsPreset ? $"{summary.Name}  ·  {Localization.T("builder.preset")}" : summary.Name;
+            _builds.AddItem(label);
+        }
+    }
+
+    // ---------- selection and part tree ----------
+
+    private void Select(BuildNode? node)
+    {
+        _selected = node;
+        _socketIndex = -1;
+        _placingSocket = false;
+        if (_build is not null)
+        {
+            _scene.Select(_build, node?.Id);
+        }
+        ShowSelection();
+        _ = EnsureSockets(node);
+    }
+
+    private void ShowSelection()
+    {
+        FillTree();
+        _partTitle.Text = _selected?.Name ?? Localization.T(_build is null ? "builder.empty" : "details.none");
+        FillParentChoices();
+        FillOwnSockets();
+        FillSocketList();
+        _roll.SetValueNoSignal(_selected?.Attachment is { } a ? Mathf.RadToDeg(a.RollRadians) : 0);
+        _roll.Editable = _selected?.Attachment is not null;
+        ShowSockets();
+    }
+
+    private void FillTree()
+    {
+        _fillingTree = true;
+        try
+        {
+            FillTreeRows();
+        }
+        finally
+        {
+            _fillingTree = false;
+        }
+    }
+
+    private void FillTreeRows()
+    {
+        _tree.Clear();
+        if (_build is null)
+        {
+            return;
+        }
+        var root = _tree.CreateItem();
+        void AddNode(BuildNode node, TreeItem parent)
+        {
+            var item = _tree.CreateItem(parent);
+            var socket = node.Attachment is { } a ? $"  ·  {Localization.T("socket." + a.ParentKind)}" : string.Empty;
+            item.SetText(0, node.Name + socket);
+            item.SetMetadata(0, node.Id.ToString());
+            if (node == _selected)
+            {
+                item.Select(0);
+            }
+            foreach (var child in _build.Children(node))
+            {
+                AddNode(child, item);
+            }
+        }
+        foreach (var top in _build.Nodes.Where(n => n.ParentId is null))
+        {
+            AddNode(top, root);
+        }
+    }
+
+    // ---------- sockets ----------
+
+    private async Task LoadAllSockets()
+    {
+        if (_build is null)
+        {
+            return;
+        }
+        foreach (var node in _build.Nodes.Where(n => System.IO.File.Exists(n.FilePath)).ToList())
+        {
+            await EnsureSockets(node, refresh: false);
+        }
+        if (IsInstanceValid(this))
+        {
+            ShowSelection();
+        }
+    }
+
+    private async Task EnsureSockets(BuildNode? node, bool refresh = true)
+    {
+        if (node is null || _sockets.ContainsKey(node.FilePath))
+        {
+            return;
+        }
+        try
+        {
+            var part = FindPart(node.FilePath);
+            var (sockets, saved) = await _cache.SocketsFor(node.FilePath, _store, part?.Type ?? PartType.Other, node.Name);
+            _sockets[node.FilePath] = (sockets.ToList(), saved);
+            if (refresh && IsInstanceValid(this))
+            {
+                ShowSelection();
+            }
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    private List<Socket>? CurrentSockets() =>
+        _selected is not null && _sockets.TryGetValue(_selected.FilePath, out var entry) ? entry.Sockets : null;
+
+    private void FillSocketList()
+    {
+        _socketList.Clear();
+        var list = CurrentSockets();
+        if (list is null)
+        {
+            return;
+        }
+        var saved = _sockets[_selected!.FilePath].Saved;
+        for (var i = 0; i < list.Count; i++)
+        {
+            var label = list[i].Label switch
+            {
+                null => string.Empty,
+                "estimated" => $" ({Localization.T("builder.estimated")})",
+                var other => $" ({other})",
+            };
+            _socketList.AddItem(Localization.T("socket." + list[i].Kind) + label);
+        }
+        if (_socketIndex >= 0 && _socketIndex < list.Count)
+        {
+            _socketList.Select(_socketIndex);
+        }
+        _socketList.TooltipText = Localization.T(saved ? "builder.sockets_saved" : "builder.sockets_proposed");
+    }
+
+    private void ShowSockets()
+    {
+        if (_build is not null)
+        {
+            _scene.ShowSockets(_build, _selected, CurrentSockets() ?? new List<Socket>(), _socketIndex);
+        }
+    }
+
+    private void SetSocketKind(SocketKind kind)
+    {
+        if (CurrentSockets() is { } list && _socketIndex >= 0 && _socketIndex < list.Count)
+        {
+            list[_socketIndex] = list[_socketIndex] with { Kind = kind };
+            MarkUnsaved();
+            ShowSelection();
+        }
+    }
+
+    private void DeleteSocket()
+    {
+        if (CurrentSockets() is { } list && _socketIndex >= 0 && _socketIndex < list.Count)
+        {
+            list.RemoveAt(_socketIndex);
+            _socketIndex = -1;
+            MarkUnsaved();
+            ShowSelection();
+        }
+    }
+
+    private async void SaveSockets()
+    {
+        if (_selected is null || CurrentSockets() is not { } list)
+        {
+            return;
+        }
+        var node = _selected;
+        var key = (await _cache.Get(node.FilePath)).Key;
+        if (!IsInstanceValid(this))
+        {
+            return;
+        }
+        _store.SaveSockets(key, node.FilePath, list);
+        _sockets[_selected.FilePath] = (list, true);
+        SetStatus("builder.sockets_saved");
+        ShowSelection();
+    }
+
+    private async void ProposeAgain()
+    {
+        if (_selected is null)
+        {
+            return;
+        }
+        var assets = await _cache.Get(_selected.FilePath);
+        var part = FindPart(_selected.FilePath);
+        var node = _selected;
+        var proposals = await Task.Run(() => SocketFinder.Propose(assets.Working, part?.Type ?? PartType.Other, node.Name));
+        if (!IsInstanceValid(this))
+        {
+            return;
+        }
+        _sockets[node.FilePath] = (proposals.Select(p => p.Socket).ToList(), false);
+        _socketIndex = -1;
+        ShowSelection();
+    }
+
+    private void MarkUnsaved()
+    {
+        if (_selected is not null && _sockets.TryGetValue(_selected.FilePath, out var entry))
+        {
+            _sockets[_selected.FilePath] = (entry.Sockets, false);
+        }
+    }
+
+    private void PlaceSocket(MeshHit hit)
+    {
+        if (CurrentSockets() is not { } list)
+        {
+            return;
+        }
+        var up = MathF.Abs(hit.Normal.Z) > 0.9f ? -NVector3.UnitY : NVector3.UnitZ;
+        list.Add(new Socket(SocketKind.Custom, hit.Point, hit.Normal, up).Normalized());
+        _socketIndex = list.Count - 1;
+        _placingSocket = false;
+        MarkUnsaved();
+        SetStatus("builder.socket_placed");
+        ShowSelection();
+    }
+
+    // ---------- snapping ----------
+
+    private void FillParentChoices()
+    {
+        _parentSocket.Clear();
+        _parentChoices.Clear();
+        if (_build is null || _selected is null)
+        {
+            return;
+        }
+        var descendants = Descendants(_selected).ToHashSet();
+        foreach (var node in _build.Nodes.Where(n => n != _selected && !descendants.Contains(n)))
+        {
+            if (!_sockets.TryGetValue(node.FilePath, out var entry))
+            {
+                continue;
+            }
+            foreach (var socket in entry.Sockets)
+            {
+                _parentChoices.Add((node, socket));
+                _parentSocket.AddItem($"{node.Name}  ·  {Localization.T("socket." + socket.Kind)}");
+            }
+        }
+        // pre-select the socket the part is snapped to, or the first one of a kind it has itself
+        var own = CurrentSockets() ?? new List<Socket>();
+        var current = _selected.Attachment is { } a
+            ? _parentChoices.FindIndex(c => c.Node.Id == _selected.ParentId && c.Socket.Kind == a.ParentKind && c.Socket.Label == a.ParentLabel)
+            : _parentChoices.FindIndex(c => c.Socket.Kind != SocketKind.Custom && own.Any(s => s.Kind == c.Socket.Kind));
+        if (current >= 0)
+        {
+            _parentSocket.Select(current);
+        }
+    }
+
+    private void FillOwnSockets()
+    {
+        _ownSocket.Clear();
+        var own = CurrentSockets();
+        if (own is null)
+        {
+            return;
+        }
+        foreach (var socket in own)
+        {
+            _ownSocket.AddItem(Localization.T("socket." + socket.Kind));
+        }
+        var parentKind = _parentSocket.Selected >= 0 && _parentSocket.Selected < _parentChoices.Count ? _parentChoices[_parentSocket.Selected].Socket.Kind : SocketKind.Custom;
+        var match = own.FindIndex(s => s.Kind == parentKind);
+        if (match >= 0)
+        {
+            _ownSocket.Select(match);
+        }
+    }
+
+    private void Snap()
+    {
+        if (_build is null || _selected is null || CurrentSockets() is not { } own
+            || _parentSocket.Selected < 0 || _parentSocket.Selected >= _parentChoices.Count
+            || _ownSocket.Selected < 0 || _ownSocket.Selected >= own.Count)
+        {
+            SetStatus("builder.choose_sockets");
+            return;
+        }
+        var (parent, parentSocket) = _parentChoices[_parentSocket.Selected];
+        try
+        {
+            _build.Attach(_selected, parent, parentSocket, own[_ownSocket.Selected], Mathf.DegToRad((float)_roll.Value));
+            Refresh();
+        }
+        catch (InvalidOperationException error)
+        {
+            SetStatusText(error.Message);
+        }
+    }
+
+    private void Reroll()
+    {
+        if (_build is null || _selected?.Attachment is null || _selected.ParentId is not { } parentId || _build.Find(parentId) is not { } parent)
+        {
+            return;
+        }
+        var a = _selected.Attachment;
+        var parentSocket = _sockets.TryGetValue(parent.FilePath, out var pe) ? pe.Sockets.FirstOrDefault(s => s.Kind == a.ParentKind && s.Label == a.ParentLabel) : null;
+        var ownSocket = CurrentSockets()?.FirstOrDefault(s => s.Kind == a.ChildKind && s.Label == a.ChildLabel);
+        if (parentSocket is null || ownSocket is null)
+        {
+            return;
+        }
+        _build.Attach(_selected, parent, parentSocket, ownSocket, Mathf.DegToRad((float)_roll.Value));
+        _scene.Sync(_build, _cache, frame: false);
+        ShowSockets();
+    }
+
+    private void Detach()
+    {
+        if (_build is not null && _selected is not null && _selected.ParentId is not null)
+        {
+            _build.Detach(_selected);
+            Refresh();
+        }
+    }
+
+    private void RemoveSelected()
+    {
+        if (_build is not null && _selected is not null)
+        {
+            _build.Remove(_selected);
+            Select(_build.Root);
+            Refresh();
+        }
+    }
+
+    private IEnumerable<BuildNode> Descendants(BuildNode node)
+    {
+        if (_build is null)
+        {
+            yield break;
+        }
+        foreach (var child in _build.Children(node))
+        {
+            yield return child;
+            foreach (var deeper in Descendants(child))
+            {
+                yield return deeper;
+            }
+        }
+    }
+
+    // ---------- adding and swapping parts ----------
+
+    private void FillPicker()
+    {
+        _picker.Clear();
+        _pickerParts.Clear();
+        if (_catalog is null)
+        {
+            return;
+        }
+        var text = _pickerSearch.Text;
+        IEnumerable<PartEntry> parts;
+        if (_pickerScope.Selected == 0 && _build?.ModelId is { } modelId && _catalog().Models.FirstOrDefault(m => m.Id == modelId) is { } model)
+        {
+            var words = GrimPlanner.Core.Text.TextTokens.Split(text);
+            parts = model.Parts.Where(p => words.All(w => GrimPlanner.Core.Text.TextTokens.Split(p.Name + " " + p.SubFolder).Any(t => t.StartsWith(w, StringComparison.Ordinal))));
+        }
+        else
+        {
+            parts = string.IsNullOrWhiteSpace(text) ? Array.Empty<PartEntry>() : _search().FindParts(new CatalogQuery { Text = text }).Take(300);
+        }
+        foreach (var part in parts.Where(p => VariantGrouper.IsPreviewable(p.PreferredFile.Path)))
+        {
+            _pickerParts.Add(part);
+            var index = _picker.AddItem($"{Localization.T("part." + part.Type)}  ·  {part.Name}");
+            _picker.SetItemTooltip(index, $"{part.Model.Name} / {part.SubFolder}");
+        }
+    }
+
+    /// <summary>Developer aid (--add-part): adds the model part with this name from the picker.</summary>
+    public void AddPartByName(string name)
+    {
+        _pickerScope.Select(0);
+        _pickerSearch.Text = string.Empty;
+        FillPicker();
+        var index = _pickerParts.FindIndex(p => p.Name == name);
+        if (index >= 0)
+        {
+            AddPart(index);
+        }
+    }
+
+    private async void AddPart(int index)
+    {
+        if (index < 0 || index >= _pickerParts.Count)
+        {
+            return;
+        }
+        _build ??= new Build { Name = Localization.T("builder.untitled") };
+        var part = _pickerParts[index];
+        var path = part.PreferredFile.Path;
+        SetStatus("builder.loading_part");
+        try
+        {
+            var assets = await _cache.Get(path);
+            if (!IsInstanceValid(this) || _build is null)
+            {
+                return;
+            }
+            _scene.Retry(path);
+            var node = _build.Add(assets.Key, path, part.Name, _build.Root);
+            await EnsureSockets(node, refresh: false);
+            if (!IsInstanceValid(this))
+            {
+                return;
+            }
+            if (!TryAutoSnap(node) && _build.Root is { } root && root != node)
+            {
+                // nothing to snap to: put it beside the build so it doesn't hide inside
+                var size = assets.Max - assets.Min;
+                _build.SetWorldTransform(node, System.Numerics.Matrix4x4.CreateTranslation(-assets.Min + new NVector3(BuildWidth() + 10f, 0, 0) - new NVector3(0, size.Y / 2, 0)));
+            }
+            Select(node);
+            Refresh();
+            SetStatusText(Localization.T("builder.added", part.Name));
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    /// <summary>Snaps a new part to the first free parent socket of a kind it has itself.</summary>
+    private bool TryAutoSnap(BuildNode node)
+    {
+        if (_build is null || CurrentSocketsOf(node) is not { } own)
+        {
+            return false;
+        }
+        foreach (var candidate in _build.Nodes.Where(n => n != node))
+        {
+            if (!_sockets.TryGetValue(candidate.FilePath, out var entry))
+            {
+                continue;
+            }
+            foreach (var parentSocket in entry.Sockets.Where(s => s.Kind != SocketKind.Custom))
+            {
+                var taken = _build.Children(candidate).Any(c => c.Attachment is { } a && a.ParentKind == parentSocket.Kind && a.ParentLabel == parentSocket.Label);
+                var mine = own.FirstOrDefault(s => s.Kind == parentSocket.Kind);
+                if (!taken && mine is not null)
+                {
+                    _build.Attach(node, candidate, parentSocket, mine);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private async void SwapPart(int index)
+    {
+        if (_build is null || _selected is null || index < 0 || index >= _pickerParts.Count)
+        {
+            return;
+        }
+        var part = _pickerParts[index];
+        var path = part.PreferredFile.Path;
+        try
+        {
+            var assets = await _cache.Get(path);
+            var (sockets, saved) = await _cache.SocketsFor(path, _store, part.Type, part.Name);
+            if (!IsInstanceValid(this) || _build is null || _selected is null)
+            {
+                return;
+            }
+            _sockets[path] = (sockets.ToList(), saved);
+            _scene.Retry(path);
+            Socket? parentSocket = null;
+            Socket? newOwn = null;
+            if (_selected.Attachment is { } a && _selected.ParentId is { } pid && _build.Find(pid) is { } parent
+                && _sockets.TryGetValue(parent.FilePath, out var pe))
+            {
+                parentSocket = pe.Sockets.FirstOrDefault(s => s.Kind == a.ParentKind && s.Label == a.ParentLabel);
+                newOwn = sockets.FirstOrDefault(s => s.Kind == a.ChildKind) ?? sockets.FirstOrDefault(s => s.Kind == a.ParentKind);
+            }
+            _build.Swap(_selected, assets.Key, path, part.Name, parentSocket, newOwn);
+            _scene.Sync(_build, _cache, frame: false);
+            Select(_selected);
+            Refresh();
+            SetStatusText(Localization.T(newOwn is null && _selected.Attachment is not null ? "builder.swapped_unsnapped" : "builder.swapped", part.Name));
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    private List<Socket>? CurrentSocketsOf(BuildNode node) =>
+        _sockets.TryGetValue(node.FilePath, out var entry) ? entry.Sockets : null;
+
+    private float BuildWidth()
+    {
+        if (_build?.Root is not { } root)
+        {
+            return 0;
+        }
+        var bounds = _cache.Get(root.FilePath);
+        return bounds.IsCompletedSuccessfully ? bounds.Result.Max.X : 30f;
+    }
+
+    // ---------- export and import ----------
+
+    private async void ExportThreeMf(string file)
+    {
+        if (_build is null || _build.Nodes.Count == 0)
+        {
+            return;
+        }
+        SetStatus("builder.exporting");
+        var settings = _settings();
+        var nodes = _build.Nodes.Select(n => (n.Name, n.FilePath)).ToList();
+        try
+        {
+            var layout = await Task.Run(() =>
+            {
+                // full-detail meshes in their own print orientation, laid out on plates
+                var parts = nodes.Select(n => (n.Name, MeshFiles.Read(n.FilePath))).ToList();
+                return ThreeMfWriter.Write(file, parts, settings.PlateWidthMm, settings.PlateDepthMm);
+            });
+            SetStatusText(Localization.T("builder.exported", nodes.Count, layout.PlateCount)
+                          + (layout.Parts.Any(p => p.Oversize) ? "  " + Localization.T("builder.oversize") : string.Empty));
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    private async void ExportUnit(string file)
+    {
+        if (_build is null)
+        {
+            return;
+        }
+        var sockets = new Dictionary<string, IReadOnlyList<Socket>>();
+        foreach (var node in _build.Nodes)
+        {
+            if (_sockets.TryGetValue(node.FilePath, out var entry) && entry.Saved)
+            {
+                sockets[node.PartKey] = entry.Sockets;
+            }
+        }
+        try
+        {
+            await System.IO.File.WriteAllTextAsync(file, KitbashJson.WriteUnit(_build, sockets));
+            SetStatus("builder.unit_exported");
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    /// <summary>Opens a unit file; parts are found again by key (path first, then same file name in the library).</summary>
+    private async void ImportUnit(string file)
+    {
+        try
+        {
+            if (new System.IO.FileInfo(file).Length > KitbashJson.MaxUnitFileBytes)
+            {
+                throw new FormatException("not a unit file (too large)");
+            }
+            var unit = KitbashJson.ReadUnit(await System.IO.File.ReadAllTextAsync(file));
+            var lost = new List<BuildNode>();
+            var roots = _settings().LibraryRoots.ToList();
+            foreach (var node in unit.Build.Nodes.ToList())
+            {
+                var found = await Task.Run(() => Locate(node, roots));
+                if (found is null)
+                {
+                    lost.Add(node);
+                    continue;
+                }
+                node.FilePath = found;
+                if (_store.GetSockets(node.PartKey) is null && unit.Sockets.TryGetValue(node.PartKey, out var sockets))
+                {
+                    _store.SaveSockets(node.PartKey, found, sockets);
+                }
+            }
+            if (!IsInstanceValid(this))
+            {
+                return;
+            }
+            foreach (var node in lost)
+            {
+                unit.Build.Remove(node);
+            }
+            var missing = lost.Count;
+            // a fresh id: saving must not overwrite a build already stored under the sender's id
+            var imported = new Build { Name = unit.Build.Name, ModelId = unit.Build.ModelId, Nodes = unit.Build.Nodes };
+            Open(imported);
+            SetStatusText(missing == 0 ? Localization.T("builder.unit_imported") : Localization.T("builder.unit_missing", missing));
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    /// <summary>Finds a part file in the library by its content key (see <see cref="PartLocator"/>).</summary>
+    private string? Locate(BuildNode node, IReadOnlyList<string> roots) =>
+        PartLocator.Locate(node.PartKey, node.FilePath, roots,
+            _catalog().Parts.SelectMany(p => p.Files).Select(f => (f.Path, f.SizeBytes)), _cache.KeyOf);
+
+    // ---------- viewport input ----------
+
+    private void OnViewportInput(InputEvent @event)
+    {
+        if (_build is null)
+        {
+            return;
+        }
+        var camera = _scene.Camera;
+        switch (@event)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } press:
+                if (_scene.Gizmo.TryBegin(camera, press.Position) && _selected is not null)
+                {
+                    _dragStart = SpaceGodot.ToGodot(_build.WorldTransform(_selected));
+                    _scene.ShowSockets(_build, null, Array.Empty<Socket>()); // shown again when the drag ends
+                }
+                else if (_placingSocket && _selected is not null && _scene.Pick(_build, press.Position) is { } placeHit && placeHit.Node == _selected.Id)
+                {
+                    PlaceSocket(placeHit.Hit);
+                }
+                else if (_scene.Pick(_build, press.Position) is { } hit)
+                {
+                    Select(_build.Find(hit.Node));
+                    _orbiting = true;
+                }
+                else
+                {
+                    _orbiting = true;
+                }
+                if (press.DoubleClick)
+                {
+                    _scene.FrameAll(_build);
+                }
+                _viewport.AcceptEvent();
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false }:
+                if (_scene.Gizmo.Dragging)
+                {
+                    _scene.Gizmo.End();
+                    Refresh();
+                }
+                _orbiting = false;
+                break;
+            case InputEventMouseMotion motion when (motion.ButtonMask & MouseButtonMask.Left) != 0 && _scene.Gizmo.Dragging && _selected is not null:
+                if (_scene.Gizmo.Drag(camera, motion.Position, Input.IsKeyPressed(Key.Ctrl)) is { } delta)
+                {
+                    _build.SetWorldTransform(_selected, SpaceGodot.ToFileSpace(delta * _dragStart));
+                    _scene.Sync(_build, _cache, frame: false);
+                }
+                _viewport.AcceptEvent();
+                break;
+            default:
+                var leftOrbits = _orbiting || @event is not InputEventMouseMotion;
+                if (OrbitInput.Handle(_scene, @event, orbitWithLeft: leftOrbits))
+                {
+                    _scene.PlaceGizmo(_build);
+                    _viewport.AcceptEvent();
+                }
+                break;
+        }
+    }
+
+    // ---------- helpers ----------
+
+    private void Refresh()
+    {
+        if (_build is null)
+        {
+            return;
+        }
+        _scene.Sync(_build, _cache, frame: false);
+        ShowSelection();
+    }
+
+    private PartEntry? FindPart(string path) =>
+        _catalog().Parts.FirstOrDefault(p => p.Files.Any(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase)));
+
+    private void SetStatus(string key) => SetStatusText(Localization.T(key));
+
+    private void SetStatusText(string text)
+    {
+        if (IsInstanceValid(_status))
+        {
+            _status.Text = text;
+        }
+    }
+
+    private static int Selected(ItemList list) => list.GetSelectedItems() is { Length: > 0 } selected ? selected[0] : -1;
+
+    private FileDialog SaveDialog(string filter, Action<string> chosen)
+    {
+        var dialog = new FileDialog { FileMode = FileDialog.FileModeEnum.SaveFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Filters = new[] { filter } };
+        dialog.FileSelected += file => chosen(file);
+        AddChild(dialog);
+        return dialog;
+    }
+
+    private static VBoxContainer Column(int width)
+    {
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(width, 0) };
+        box.AddThemeConstantOverride("separation", 6);
+        return box;
+    }
+
+    private static PanelContainer Wrap(Control content)
+    {
+        var panel = new PanelContainer();
+        var style = new StyleBoxFlat { BgColor = AppTheme.Panel };
+        style.SetContentMarginAll(10);
+        panel.AddThemeStyleboxOverride("panel", style);
+        panel.AddChild(content);
+        return panel;
+    }
+
+    private static Label Heading(string key)
+    {
+        var label = new Label { Text = Localization.T(key) };
+        label.AddThemeColorOverride("font_color", AppTheme.Muted);
+        return label;
+    }
+
+    private static Button SmallButton(string key, Action pressed)
+    {
+        var button = new Button { Text = Localization.T(key) };
+        button.Pressed += pressed;
+        return button;
+    }
+
+    private static HBoxContainer Row(string key, Control field)
+    {
+        var row = new HBoxContainer();
+        row.AddChild(new Label { Text = Localization.T(key), CustomMinimumSize = new Vector2(110, 0) });
+        field.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(field);
+        return row;
+    }
+}

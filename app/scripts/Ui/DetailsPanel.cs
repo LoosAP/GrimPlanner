@@ -11,6 +11,7 @@ public partial class DetailsPanel : VBoxContainer
     private Label _meta = null!;
     private Label _size = null!;
     private Button _showInFolder = null!;
+    private Button _build = null!;
     private Label _partsHeading = null!;
     private ItemList _parts = null!;
     private OptionButton _versions = null!;
@@ -19,6 +20,12 @@ public partial class DetailsPanel : VBoxContainer
 
     /// <summary>A file to preview was chosen (a part, or another version of it).</summary>
     public event Action<string?>? FileChosen;
+
+    /// <summary>The user wants to assemble the shown model in the builder.</summary>
+    public event Action<ModelEntry>? BuildRequested;
+
+    /// <summary>Whether the builder is switched on (the Build button is hidden otherwise).</summary>
+    public Func<bool> CanBuild { get; set; } = () => false;
 
     public override void _Ready()
     {
@@ -33,6 +40,17 @@ public partial class DetailsPanel : VBoxContainer
         _size.AddThemeColorOverride("font_color", AppTheme.Muted);
         _showInFolder = new Button { Text = Localization.T("details.show_in_folder"), SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
         _showInFolder.Pressed += ShowInFolder;
+        _build = new Button { Text = Localization.T("details.build"), SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        _build.Pressed += () =>
+        {
+            if (_model is not null)
+            {
+                BuildRequested?.Invoke(_model);
+            }
+        };
+        var actions = new HBoxContainer();
+        actions.AddChild(_showInFolder);
+        actions.AddChild(_build);
 
         _partsHeading = new Label();
         _parts = new ItemList { CustomMinimumSize = new Vector2(0, 150), SizeFlagsVertical = SizeFlags.ExpandFill, SelectMode = ItemList.SelectModeEnum.Single };
@@ -44,7 +62,7 @@ public partial class DetailsPanel : VBoxContainer
         _versions.ItemSelected += index => FileChosen?.Invoke(_part?.Files[(int)index].Path);
         versionsRow.AddChild(_versions);
 
-        foreach (var control in new Control[] { _title, _meta, _size, _showInFolder, new HSeparator(), _partsHeading, _parts, versionsRow })
+        foreach (var control in new Control[] { _title, _meta, _size, actions, new HSeparator(), _partsHeading, _parts, versionsRow })
         {
             AddChild(control);
         }
@@ -60,6 +78,7 @@ public partial class DetailsPanel : VBoxContainer
         _parts.Clear();
         _versions.Clear();
         _showInFolder.Disabled = true;
+        _build.Visible = false;
         _versions.Disabled = true;
         FileChosen?.Invoke(null);
     }
@@ -78,6 +97,7 @@ public partial class DetailsPanel : VBoxContainer
         _size.Text = Localization.T("details.size", files, FormatBytes(model.TotalBytes))
                      + (model.Attachments.Count > 0 ? "\n" + Localization.T("details.attachments", model.Attachments.Count) : string.Empty);
         _showInFolder.Disabled = false;
+        _build.Visible = CanBuild() && model.Parts.Any(p => VariantGrouper.IsPreviewable(p.PreferredFile.Path));
         _partsHeading.Text = Localization.T("details.parts", model.Parts.Count);
         _parts.Clear();
         foreach (var part in model.Parts)

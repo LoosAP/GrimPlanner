@@ -88,7 +88,9 @@ public partial class ThumbnailRenderer : Node
             {
             }
         }
-        if (!MeshLoader.CanPreview(path) || new System.IO.FileInfo(path) is { Exists: true } info && info.Length > MaxFileBytes)
+        // a 3MF is a zip: its mesh can be many times the file size
+        var weight = path.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase) ? 8 : 1;
+        if (!MeshLoader.CanPreview(path) || new System.IO.FileInfo(path) is { Exists: true } info && info.Length * weight > MaxFileBytes)
         {
             return;
         }

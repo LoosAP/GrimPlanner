@@ -141,7 +141,7 @@ public sealed class LibraryScannerTests : IDisposable
         var big = StlFiles.Binary(StlFiles.Terrain(20));
         _library.File("Hobby Tools/Rack/small.stl");
         _library.File("Hobby Tools/Rack/large piece.stl", big);
-        _library.File("Hobby Tools/Rack/plate.3mf", new byte[200_000]);
+        _library.File("Hobby Tools/Rack/plate.3mf", new byte[100]);
         _library.File("Hobby Tools/Kingy/King [Complete miniature].stl");
         _library.File("Hobby Tools/Kingy/King [Body].stl", big);
         _library.File("Hobby Tools/Hero/torso.stl");

@@ -30,9 +30,12 @@ public static class MeshLoader
     public static Task<PreparedMesh> LoadAsync(string path, int? triangleLimit, CancellationToken cancel) =>
         Task.Run(() => Prepare(path, triangleLimit, cancel), cancel);
 
-    public static PreparedMesh Prepare(string path, int? triangleLimit, CancellationToken cancel = default)
+    public static PreparedMesh Prepare(string path, int? triangleLimit, CancellationToken cancel = default) =>
+        FromMesh(MeshFiles.Read(path, cancel), triangleLimit, cancel);
+
+    /// <summary>Prepares a mesh that is already in memory (file space, Z up).</summary>
+    public static PreparedMesh FromMesh(MeshData source, int? triangleLimit, CancellationToken cancel = default)
     {
-        var source = StlReader.Read(path, cancel);
         cancel.ThrowIfCancellationRequested();
         var mesh = triangleLimit is { } limit ? MeshReducer.Reduce(source, limit) : source;
         cancel.ThrowIfCancellationRequested();

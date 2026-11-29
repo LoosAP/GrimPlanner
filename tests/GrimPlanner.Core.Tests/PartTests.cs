@@ -26,6 +26,7 @@ public sealed class PartClassifierTests
     [InlineData("CARAPACE LEFT SIDE (OPTIONAL).stl", "", PartType.Body)]
     [InlineData("HIP ARMOUR.stl", "", PartType.Legs)]
     [InlineData("plume (2).stl", "export", PartType.Decoration)]
+    [InlineData("CAPE WHOLE (OPTIONAL).stl", "", PartType.Decoration)]
     public void Classifies_by_name_then_folder(string file, string folder, PartType expected)
     {
         Assert.Equal(expected, PartClassifier.Classify(file, folder).Type);

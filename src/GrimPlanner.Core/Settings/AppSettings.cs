@@ -30,6 +30,11 @@ public sealed class AppSettings
     public string Language { get; set; } = "en";
     /// <summary>Thumbnail cache limit in megabytes; oldest files are removed first.</summary>
     public int ThumbnailCacheMegabytes { get; set; } = 512;
+    /// <summary>The Builder (assembly) feature; switched off it disappears from the interface.</summary>
+    public bool BuilderEnabled { get; set; } = true;
+    /// <summary>Printer plate size for 3MF export, in millimetres.</summary>
+    public int PlateWidthMm { get; set; } = 256;
+    public int PlateDepthMm { get; set; } = 256;
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -90,6 +95,8 @@ public sealed class AppSettings
         ThumbnailSize = Math.Clamp(ThumbnailSize, 64, 512);
         ThumbnailMaxFileMegabytes = Math.Clamp(ThumbnailMaxFileMegabytes, 1, 100_000);
         ThumbnailCacheMegabytes = Math.Clamp(ThumbnailCacheMegabytes, 32, 100_000);
+        PlateWidthMm = Math.Clamp(PlateWidthMm, 50, 2000);
+        PlateDepthMm = Math.Clamp(PlateDepthMm, 50, 2000);
         if (Language is not ("en" or "hu"))
         {
             Language = "en";

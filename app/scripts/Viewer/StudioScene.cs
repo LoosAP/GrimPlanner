@@ -35,20 +35,29 @@ public partial class StudioScene : Node3D
         AddChild(Light(new Godot.Vector3(-20, 140, 0), 0.55f, new Color(0.8f, 0.86f, 1f)));
         AddChild(Light(new Godot.Vector3(30, -170, 0), 0.35f, Colors.White));
 
-        _mesh = new MeshInstance3D
-        {
-            MaterialOverride = new StandardMaterial3D
-            {
-                AlbedoColor = new Color(0.62f, 0.63f, 0.66f),
-                Roughness = 0.55f,
-                Metallic = 0.05f,
-            },
-        };
+        _mesh = new MeshInstance3D { MaterialOverride = PartMaterial() };
         AddChild(_mesh);
 
         _camera = new Camera3D { Fov = 35f, Current = true };
         AddChild(_camera);
         UpdateCamera();
+    }
+
+    /// <summary>The unpainted grey used for every part.</summary>
+    public static StandardMaterial3D PartMaterial(Color? tint = null) => new()
+    {
+        AlbedoColor = tint ?? new Color(0.62f, 0.63f, 0.66f),
+        Roughness = 0.55f,
+        Metallic = 0.05f,
+    };
+
+    public Camera3D Camera => _camera;
+
+    /// <summary>Frames an arbitrary box (several parts at once) instead of the single mesh.</summary>
+    public void FrameBounds(Aabb bounds)
+    {
+        _bounds = bounds;
+        Frame();
     }
 
     private static DirectionalLight3D Light(Godot.Vector3 rotationDegrees, float energy, Color color) => new()

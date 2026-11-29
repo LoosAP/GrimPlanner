@@ -2,12 +2,12 @@
 
 A desktop app for people who print their own tabletop miniatures. Point it at your STL folders and it
 turns them into a searchable library: every model and every bit, sorted by chapter, faction and part type,
-with thumbnails and a 3D preview. Later versions add kitbash assembly, virtual painting in chapter
-colours and army planning.
+with thumbnails and a 3D preview, and lets you assemble kitbashed models from those bits. Later versions add
+virtual painting in chapter colours and army planning.
 
 GrimPlanner never changes, moves or deletes your model files. It only reads them.
 
-**Status:** early development, version 0.1 (library, search, 3D preview). See the [roadmap](docs/roadmap.md).
+**Status:** early development, version 0.2 (library, search, 3D preview, assembly). See the [roadmap](docs/roadmap.md).
 
 ## What it does today
 
@@ -18,7 +18,14 @@ GrimPlanner never changes, moves or deletes your model files. It only reads them
 - Search across models or single bits, filtered by part type (head, arm, weapon, pauldron, ...).
   Accents and case don't matter, and words match by their start: "raven sw" finds "Raven Swords".
 - Thumbnails, rendered once and cached.
-- 3D preview with orbit, pan and zoom; on weak machines it shows a lighter copy of the mesh.
+- 3D preview of STL, OBJ and 3MF files with orbit, pan and zoom; on weak machines it shows a lighter copy
+  of the mesh.
+- Builder: assemble a model from parts. Kits exported in their assembled pose come together on their own;
+  for kits laid out for printing, GrimPlanner proposes sockets (neck, shoulders, hands, waist, back) from the
+  flat cut faces, parts snap onto them, and you can turn, move and swap parts. Sockets and builds are saved;
+  a named character's build can be its default preset.
+- Export a build's parts to a 3MF plate for Bambu Studio, OrcaSlicer or PrusaSlicer, and share builds as
+  `.grimunit` files.
 - English and Hungarian interface.
 - Windows, Linux and macOS.
 

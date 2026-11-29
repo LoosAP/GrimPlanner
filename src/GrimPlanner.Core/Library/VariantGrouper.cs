@@ -40,9 +40,8 @@ public static class VariantGrouper
 
     public static bool IsModelFile(string path) => KindOf(path) == FileKind.Model;
 
-    /// <summary>Files the 3D preview can open (STL for now).</summary>
-    public static bool IsPreviewable(string path) =>
-        string.Equals(Path.GetExtension(path), ".stl", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Files the 3D preview can open (STL, OBJ, 3MF).</summary>
+    public static bool IsPreviewable(string path) => GrimPlanner.Core.Mesh.MeshFiles.CanRead(path);
 
     /// <param name="modelRoot">Folder of the model (or the folder holding a single-file model).</param>
     /// <param name="files">Model files with their sizes, full paths.</param>

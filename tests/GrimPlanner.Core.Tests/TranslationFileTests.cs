@@ -38,5 +38,9 @@ public sealed class TranslationFileTests
         {
             Assert.True(english.ContainsKey("part." + type), $"missing part.{type}");
         }
+        foreach (var kind in Enum.GetNames<Kitbash.SocketKind>())
+        {
+            Assert.True(english.ContainsKey("socket." + kind), $"missing socket.{kind}");
+        }
     }
 }

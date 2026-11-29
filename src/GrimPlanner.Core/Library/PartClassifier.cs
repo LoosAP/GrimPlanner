@@ -11,7 +11,7 @@ public static class PartClassifier
 {
     private static readonly (PartType Type, string[] Words)[] Priority =
     {
-        (PartType.FullModel, new[] { "complete", "assembled", "whole", "fullmodel", "miniature" }),
+        (PartType.FullModel, new[] { "complete", "assembled", "fullmodel", "miniature" }),
         (PartType.Head, new[] { "head", "heads", "helmet", "helmets", "helm", "beaky", "beakies", "beakie", "mask", "face" }),
         (PartType.Backpack, new[] { "backpack", "backpacks", "jumppack", "jetpack", "powerpack" }),
         (PartType.Pauldron, new[] { "pauldron", "pauldrons", "pad", "pads", "shoulder", "shoulders" }),

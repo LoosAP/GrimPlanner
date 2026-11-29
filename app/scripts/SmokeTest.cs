@@ -1,6 +1,9 @@
+using GrimPlanner.App.Builder;
 using GrimPlanner.App.Services;
 using GrimPlanner.App.Viewer;
+using GrimPlanner.Core.Kitbash;
 using GrimPlanner.Core.Library;
+using GrimPlanner.Core.Mesh;
 using GrimPlanner.Core.Search;
 using Godot;
 
@@ -8,7 +11,9 @@ namespace GrimPlanner.App;
 
 /// <summary>
 /// Headless end-to-end check used by CI on every OS: builds a tiny library in a temp folder,
-/// scans it, searches it, loads a mesh into a Godot ArrayMesh and checks the translations.
+/// scans it, searches it, loads a mesh into a Godot ArrayMesh, starts a build, saves and reloads
+/// it through SQLite (proving the native library ships with the export), exports a 3MF and
+/// checks the translations.
 /// Run: godot --headless --path app -- --smoke-test   (exit code 0 = passed)
 /// </summary>
 public static class SmokeTest
@@ -33,6 +38,26 @@ public static class SmokeTest
             var mesh = prepared.ToArrayMesh();
             Check(mesh.GetSurfaceCount() == 1 && prepared.Triangles == 4, "mesh upload");
 
+            // builder: start, snap, save and reload through SQLite, export a plate
+            var model = catalog.Models.Single(m => m.Section == Sections.Named);
+            var cache = new PartCache();
+            var started = BuildStarter.Start(model, cache.BoundsOf, cache.KeyOf);
+            var build = started.Build;
+            var sword = catalog.Parts.Single(p => p.Name == "sword").PreferredFile.Path;
+            var swordNode = build.Add(cache.KeyOf(sword), sword, "sword", build.Root);
+            var socket = new Socket(SocketKind.Hand, System.Numerics.Vector3.Zero, System.Numerics.Vector3.UnitZ, System.Numerics.Vector3.UnitY);
+            build.Attach(swordNode, build.Root!, socket, socket with { Normal = -System.Numerics.Vector3.UnitZ });
+            using (var store = new KitbashStore(System.IO.Path.Combine(root, "data", "kitbash.db")))
+            {
+                store.SaveSockets(swordNode.PartKey, sword, new[] { socket });
+                store.SaveBuild(build);
+                var loaded = store.GetBuild(build.Id);
+                Check(loaded?.Nodes.Count == 2 && store.GetSockets(swordNode.PartKey)?.Count == 1, "kitbash store round trip");
+            }
+            var plate = System.IO.Path.Combine(root, "plate.3mf");
+            var layout = ThreeMfWriter.Write(plate, build.Nodes.Select(n => (n.Name, MeshFiles.Read(n.FilePath))).ToList());
+            Check(layout.PlateCount == 1 && MeshFiles.Read(plate).TriangleCount == 8, "3MF export");
+
             foreach (var language in Localization.Languages)
             {
                 Localization.Use(language);
@@ -53,7 +78,7 @@ public static class SmokeTest
             {
                 System.IO.Directory.Delete(root, recursive: true);
             }
-            catch (System.IO.IOException)
+            catch (Exception)
             {
             }
         }

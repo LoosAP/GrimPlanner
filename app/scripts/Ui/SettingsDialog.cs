@@ -13,6 +13,9 @@ public partial class SettingsDialog : ConfirmationDialog
     private SpinBox _reducedTriangles = null!;
     private OptionButton _language = null!;
     private SpinBox _cacheMegabytes = null!;
+    private CheckBox _builderEnabled = null!;
+    private SpinBox _plateWidth = null!;
+    private SpinBox _plateDepth = null!;
     private FileDialog _folderDialog = null!;
 
     /// <summary>OK was pressed; carries the edited settings.</summary>
@@ -22,7 +25,7 @@ public partial class SettingsDialog : ConfirmationDialog
     public override void _Ready()
     {
         Title = Localization.T("settings.title");
-        MinSize = new Vector2I(560, 460);
+        MinSize = new Vector2I(560, 600);
         Exclusive = true;
 
         var form = new VBoxContainer();
@@ -61,6 +64,12 @@ public partial class SettingsDialog : ConfirmationDialog
         clear.Pressed += () => ClearCacheRequested?.Invoke();
         form.AddChild(clear);
 
+        form.AddChild(Heading("settings.features"));
+        _builderEnabled = new CheckBox { Text = Localization.T("settings.builder") };
+        form.AddChild(_builderEnabled);
+        form.AddChild(Row("settings.plate_width", _plateWidth = new SpinBox { MinValue = 50, MaxValue = 2000, Step = 1, Suffix = "mm" }));
+        form.AddChild(Row("settings.plate_depth", _plateDepth = new SpinBox { MinValue = 50, MaxValue = 2000, Step = 1, Suffix = "mm" }));
+
         _folderDialog = new FileDialog
         {
             FileMode = FileDialog.FileModeEnum.OpenDir,
@@ -83,6 +92,9 @@ public partial class SettingsDialog : ConfirmationDialog
             _draft.ReducedTriangles = (int)_reducedTriangles.Value;
             _draft.Language = Localization.Languages[Math.Max(0, _language.Selected)];
             _draft.ThumbnailCacheMegabytes = (int)_cacheMegabytes.Value;
+            _draft.BuilderEnabled = _builderEnabled.ButtonPressed;
+            _draft.PlateWidthMm = (int)_plateWidth.Value;
+            _draft.PlateDepthMm = (int)_plateDepth.Value;
             _draft.Normalize();
             Applied?.Invoke(_draft);
         };
@@ -96,6 +108,9 @@ public partial class SettingsDialog : ConfirmationDialog
         _reducedTriangles.Value = _draft.ReducedTriangles;
         _language.Select(Math.Max(0, Array.IndexOf(Localization.Languages, _draft.Language)));
         _cacheMegabytes.Value = _draft.ThumbnailCacheMegabytes;
+        _builderEnabled.ButtonPressed = _draft.BuilderEnabled;
+        _plateWidth.Value = _draft.PlateWidthMm;
+        _plateDepth.Value = _draft.PlateDepthMm;
         PopupCentered();
     }
 

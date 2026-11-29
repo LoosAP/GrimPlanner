@@ -9,7 +9,8 @@
 - **Core without Godot.** Everything that can be plain .NET lives in `GrimPlanner.Core` and is unit-tested
   on Windows, Linux and macOS. The Godot project only presents it.
 - **Read-only library.** The app never writes into a library root. Its own files (settings, thumbnail
-  cache, user layout) live in the user data folder.
+  cache, user layout, the builder database `kitbash.db`) live in the user data folder. The database is
+  opened only while the builder is switched on.
 - **Low-processor mode.** Godot only redraws when something changed, so an idle window costs nothing.
 
 ## Components
@@ -23,7 +24,15 @@ app/ (Godot)                                src/GrimPlanner.Core/
    ├─ ModelViewer   interactive 3D           Library/PartClassifier  name → part type
    ├─ ThumbnailRenderer  hidden viewport     Search/CatalogSearch    text + tag filters
    └─ SettingsDialog                         Mesh/StlReader, MeshReducer, MeshData
-  Services/ Localization, AppTheme, AppPaths Cache/ThumbnailCache
+  Services/ Localization, AppTheme, AppPaths Cache/ThumbnailCache, ImageHeader
+  Builder/                                   Kitbash/PartIdentity    file key that survives moves
+   ├─ BuilderView   builds, parts, inspector Kitbash/Socket, Mating  sockets and the joint math
+   ├─ BuilderScene  parts in 3D, picking     Kitbash/Build           part tree with transforms
+   ├─ TransformGizmo move/rotate handles     Kitbash/SocketFinder    sockets from flat cut faces
+   ├─ PartCache     loaded parts, sockets    Kitbash/KitLayout, BuildStarter  auto-assembly per loadout
+   └─ SpaceGodot    file space <-> Godot     Kitbash/KitbashStore    SQLite: sockets, builds
+                                             Kitbash/KitbashJson     .grimunit files
+                                             Mesh/ObjReader, ThreeMfReader, ThreeMfWriter, MeshFiles
 ```
 
 ## Flows
@@ -45,17 +54,47 @@ because reading them takes seconds; pictures shipped with a model are decoded on
 The cache is trimmed to its size limit, least recently used first.
 
 **3D preview.** Choosing a part loads its preferred file (the plain version) on a worker thread:
-read STL → reduce if the preview budget says so → convert Z-up to Y-up → compute normals → flip the winding
+read STL, OBJ or 3MF → reduce if the preview budget says so → convert Z-up to Y-up → compute normals → flip the winding
 for Godot. The main thread only uploads the arrays. A newer request cancels an older one.
 
 **Preview budget.** `Auto` keeps full detail when the renderer reports a dedicated GPU and reduces to
 `reducedTriangles` otherwise; `Reduced` and `Full` override that. Reduction is vertex clustering: fast,
 predictable, the silhouette survives.
 
+**Builder.** Builds and sockets are kept in file space (millimetres, Z up, the coordinates of the STL
+files); only the display converts to Godot's Y-up space (`SpaceConversion`, `SpaceGodot`). A build is a tree:
+each part has a transform relative to its parent, and a snapped part also records which sockets it uses, so a
+swap can snap the new part to the same place.
+
+*Starting a build.* `BuildStarter` groups a model's parts by loadout (top subfolder), reads their bounds and
+asks `KitLayoutDetector` whether a loadout is in assembled pose (parts touch and together are not much bigger
+than the largest part). The first assembled loadout is placed as is; otherwise the build starts with the main
+part and the rest is snapped on. A saved preset of the model wins over both.
+
+*Sockets.* `SocketFinder` grows flat regions on a reduced copy of the part, keeps large, round ones on the
+outside of the part, merges duplicates and names them by part type and direction. Saved sockets (by part key)
+replace the proposals. Snapping uses `Mating.ChildTransform`: the child's socket lands on the parent's,
+facing it, turned by the chosen angle.
+
+*Picking.* Clicks are ray-cast against each part's reduced working mesh in file space (`MeshPicking`).
+
+*Finding parts again.* A part key is the file size plus a hash of its first and last megabyte
+(`PartIdentity`): fast for 500 MB files, but two same-size files with identical first and last megabytes
+would share a key. `PartLocator` finds moved or renamed files by key among same-size library files, and
+never opens a path from a unit file unless it lies inside a library folder. Unit files record file names
+only.
+
+*Export.* `ThreeMfWriter` writes each part in its file orientation, dropped to z = 0 and packed on plates of
+the configured size; plates sit side by side in one file. `ThreeMfReader` checks sizes and expands
+components only after counting the triangles they would produce.
+
 ## Testing
 
 - `tests/GrimPlanner.Core.Tests`: unit tests for all Core logic, with generated STL files.
 - `godot --headless --path app -- --smoke-test`: builds a temporary library, scans, searches, loads a mesh
-  into Godot and checks both translations. CI runs it on all three operating systems.
+  into Godot, starts and snaps a build, saves and reloads it through SQLite, exports a 3MF and checks both
+  translations. CI runs it on all three operating systems and again with the exported Linux build.
 - `godot --path app -- --capture shot.png 4000 --select 2`: starts the app on the configured library,
-  selects a result, saves a screenshot and quits. A developer aid for checking the UI without clicking.
+  selects a result, saves a screenshot and quits. With `--build-model "Name"` it opens that model in the
+  builder, and `--add-part "Part"` then adds a part of the model. A developer aid for checking the UI
+  without clicking.
