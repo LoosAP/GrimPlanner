@@ -35,6 +35,18 @@ public sealed class PartCache
     private readonly ConcurrentDictionary<string, string> _keys = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, PartBounds> _bounds = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Lazy<Task<int>>> _bodyCounts = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// A file's split parts while its pieces load: split once, not once per piece (a 2.4 M-triangle
+    /// plate took about 1 s and 200 MB per piece). Dropped as soon as no piece load is using it, so
+    /// the pieces opened together share one split and nothing outlives them.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, SplitFile> _splits = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed class SplitFile
+    {
+        public required Lazy<IReadOnlyList<MeshData>> Parts { get; init; }
+        public int Loading;
+    }
     private volatile Box? _displayLimit;
 
     private sealed record Box(int? Value);
@@ -107,14 +119,43 @@ public sealed class PartCache
 
     private PartAssets Load(string path, int? body)
     {
-        var source = MeshFiles.Read(path);
-        if (body is { } index)
-        {
-            source = MeshSplitter.Body(source, index);
-        }
+        var source = body is { } index ? PieceOf(path, index) : MeshFiles.Read(path);
         var (min, max) = source.Bounds();
         var working = source.TriangleCount > WorkingTriangles ? MeshReducer.Reduce(source, WorkingTriangles) : source;
         var display = MeshLoader.FromMesh(source, DisplayLimit);
         return new PartAssets(path, body, PartIdentity.ForBody(KeyOf(path), body), display, working, min, max);
+    }
+
+    /// <summary>Split part <paramref name="index"/> of a file, from a split made once for all its pieces.</summary>
+    private MeshData PieceOf(string path, int index)
+    {
+        SplitFile split;
+        while (true)
+        {
+            split = _splits.GetOrAdd(path, p => new SplitFile { Parts = new Lazy<IReadOnlyList<MeshData>>(() => MeshSplitter.Split(MeshFiles.Read(p))) });
+            if (Interlocked.Increment(ref split.Loading) > 0)
+            {
+                break;
+            }
+            // the entry was just being dropped: take a fresh one
+            Interlocked.Decrement(ref split.Loading);
+            _splits.TryRemove(new KeyValuePair<string, SplitFile>(path, split));
+        }
+        try
+        {
+            var parts = split.Parts.Value; // a broken file throws here and is read again next time
+            if (index < 0 || index >= parts.Count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(index), $"the file has {parts.Count} parts");
+            }
+            return parts[index];
+        }
+        finally
+        {
+            if (Interlocked.Decrement(ref split.Loading) == 0 && Interlocked.CompareExchange(ref split.Loading, int.MinValue, 0) == 0)
+            {
+                _splits.TryRemove(new KeyValuePair<string, SplitFile>(path, split)); // only this entry, not a newer one
+            }
+        }
     }
 }

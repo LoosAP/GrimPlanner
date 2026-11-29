@@ -373,4 +373,18 @@ public sealed class SocketFinderTests
 
         Assert.True(Vector3.Distance(new Vector3(0, 0, 14), placed.Position) < 0.05f, placed.Position.ToString());
     }
+
+    [Fact]
+    public void An_arm_holding_a_shield_is_labelled_as_an_arm()
+    {
+        // "armL 1 shield" is typed Shield; its face looking at the body is its shoulder
+        var mesh = Shapes.Box(new Vector3(0, -3, 0), new Vector3(8, 3, 14));
+
+        var asShield = SocketFinder.Propose(mesh, PartType.Shield, "armL 1 shield").Select(p => p.Socket.Kind).ToList();
+        var asArm = SocketFinder.Propose(mesh, PartType.Arm, "armL 1 shield").Select(p => p.Socket.Kind).ToList();
+
+        Assert.Equal(asArm, asShield);
+        Assert.Contains(SocketKind.ShoulderLeft, asShield);
+        Assert.DoesNotContain(SocketKind.ShoulderLeft, SocketFinder.Propose(mesh, PartType.Shield, "storm shield").Select(p => p.Socket.Kind));
+    }
 }

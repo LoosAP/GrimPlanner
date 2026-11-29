@@ -13,6 +13,9 @@ namespace GrimPlanner.Core.Mesh;
 /// </summary>
 public static class MeshSplitter
 {
+    // Changing MinShare, BitTriangles, MaxBodies, TouchMm or the ordering renumbers the parts of a
+    // file: saved builds name parts by number (BuildNode.Body), so such a change remaps their pieces.
+
     /// <summary>A body with fewer triangles than this share of the whole mesh, and fewer than <see cref="BitTriangles"/>, is a loose bit, not a part.</summary>
     public const float MinShare = 0.01f;
     /// <summary>Upper bound for a loose bit, so a big plate doesn't swallow small but real parts.</summary>

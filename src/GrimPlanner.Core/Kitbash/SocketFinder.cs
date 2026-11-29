@@ -53,6 +53,12 @@ public static class SocketFinder
 
     public static IReadOnlyList<SocketProposal> Propose(MeshData mesh, PartType type, string partName, int maxSockets = 6, CancellationToken cancel = default)
     {
+        // a part named an arm is labelled as an arm even when the shield it holds made it a Shield
+        // (Custodes "armL_1 _shield"), so it gets a shoulder to hang from
+        if (type is PartType.Shield or PartType.Weapon && AutoSnap.IsNamedArm(partName))
+        {
+            type = PartType.Arm;
+        }
         var work = mesh.TriangleCount > MaxTriangles ? MeshReducer.Reduce(mesh, MaxTriangles) : mesh;
         cancel.ThrowIfCancellationRequested();
         var (min, max) = work.Bounds();
