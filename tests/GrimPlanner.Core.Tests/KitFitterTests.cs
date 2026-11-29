@@ -123,6 +123,22 @@ public sealed class KitFitterTests
     }
 
     [Fact]
+    public void A_big_part_slides_with_bounded_memory()
+    {
+        // a 150 mm block against a wall: the field would need ~500 MB at 0.4 mm cells
+        var wall = DenseBox(new Vector3(-30, -100, -100), new Vector3(0, 100, 100), spacing: 2f);
+        var big = DenseBox(new Vector3(20, -75, -75), new Vector3(170, 75, 75), spacing: 2f);
+        var before = GC.GetTotalAllocatedBytes(precise: true);
+
+        var result = Slide(big, wall, -Vector3.UnitX, 40f);
+
+        var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        Assert.NotNull(result);
+        Assert.InRange(result!.Distance, 18.5f, 21.5f);
+        Assert.True(allocated < 400L * 1024 * 1024, $"allocated {allocated / (1024 * 1024)} MB");
+    }
+
+    [Fact]
     public void Bad_input_gives_no_result()
     {
         var box = DenseBox(new Vector3(0, 0, 0), new Vector3(10, 10, 10));

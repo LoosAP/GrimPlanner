@@ -42,8 +42,12 @@ Press **Build** on a model, or switch to the **Builder** tab.
   legs (−Z), a helmet onto a neck (−Z), a pauldron onto a shoulder (towards the body), a stray arm back to its
   shoulder. It keeps the part's orientation; **Turn 90°** turns the selected part a quarter turn about X, Y or Z
   first (a pauldron facing the wrong way, an arm lying flat for printing).
-- **Add or swap parts:** search this model's parts or the whole library, then **Add** (the part snaps to a
-  free socket of a kind it has) or **Swap selected** (replaces the selected part, keeping its socket).
+- **Add or swap parts:** search this model's parts or the whole library, then **Add** or **Swap selected**
+  (replaces the selected part, keeping its socket). An added part snaps to a free joint that suits it: an arm to a
+  shoulder (never by its wrist), a separate hand to a wrist, a weapon into a hand's grip, a head to a neck, a
+  backpack to the back. Where one side of the joint is an *estimated* socket, the part is only moved there, not
+  turned, and then seated (a torso drops onto the hips, a helmet into its collar). A part of an assembled kit that
+  already sits where it belongs next to the kit's other parts stays where it is.
 - **Attach:** pick a socket of another part (**To**) and one of the selected part (**With**), then **Snap**.
   **Turn** rotates the part around the joint. **Unsnap** leaves it where it is; **Remove part** deletes it
   from the build.

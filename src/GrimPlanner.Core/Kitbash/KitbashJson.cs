@@ -12,7 +12,8 @@ namespace GrimPlanner.Core.Kitbash;
 public static class KitbashJson
 {
     public const string UnitFormat = "grimunit";
-    public const int UnitVersion = 1;
+    /// <summary>2: sockets of kind Grip and loose joints; older GrimPlanners say the file is newer instead of failing.</summary>
+    public const int UnitVersion = 2;
     /// <summary>A unit is one miniature; this keeps a hostile file from building a huge tree.</summary>
     public const int MaxUnitParts = 500;
     /// <summary>Unit files are small JSON; anything larger is not one.</summary>

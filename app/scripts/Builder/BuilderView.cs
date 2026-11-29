@@ -113,6 +113,12 @@ public partial class BuilderView : HSplitContainer
 
     private Build? _pendingOpen;
 
+    /// <summary>Parts put beside the build this session because nothing fitted: new parts don't snap onto them.</summary>
+    private readonly HashSet<Guid> _setAside = new();
+
+    /// <summary>Whether a model's loadout ("model id|loadout") lies in assembled pose; measured once per session.</summary>
+    private readonly Dictionary<string, bool> _assembledLoadouts = new();
+
     private void OpenDeferred()
     {
         if (_pendingOpen is { } build)
@@ -376,7 +382,7 @@ public partial class BuilderView : HSplitContainer
     /// </summary>
     private async void SlideSelected(NVector3 axis)
     {
-        if (_build is null || _selected is not { } node)
+        if (_build is not { } build || _selected is not { } node)
         {
             SetStatus("builder.select_first");
             return;
@@ -386,14 +392,14 @@ public partial class BuilderView : HSplitContainer
             var moving = Subtree(node);
             var points = new List<NVector3>();
             var targets = new List<(MeshData, System.Numerics.Matrix4x4)>();
-            foreach (var n in _build.Nodes.ToList())
+            foreach (var n in build.Nodes.ToList())
             {
                 var assets = await _cache.Get(n.FilePath);
-                if (!IsInstanceValid(this) || _build is null)
+                if (!IsInstanceValid(this) || _build != build)
                 {
                     return;
                 }
-                var world = _build.WorldTransform(n);
+                var world = build.WorldTransform(n);
                 if (moving.Contains(n))
                 {
                     points.AddRange(KitFitter.Sample(assets.Working, world, 3000 / moving.Count + 200));
@@ -409,7 +415,7 @@ public partial class BuilderView : HSplitContainer
                 return;
             }
             var result = await Task.Run(() => KitFitter.Slide(points, targets, axis));
-            if (!IsInstanceValid(this) || _build is null || _selected != node)
+            if (!IsInstanceValid(this) || _build != build || _selected != node)
             {
                 return;
             }
@@ -418,7 +424,8 @@ public partial class BuilderView : HSplitContainer
                 SetStatus("builder.slide_nothing");
                 return;
             }
-            _build.SetWorldTransform(node, _build.WorldTransform(node) * System.Numerics.Matrix4x4.CreateTranslation(axis * result.Distance));
+            build.SetWorldTransform(node, build.WorldTransform(node) * System.Numerics.Matrix4x4.CreateTranslation(axis * result.Distance));
+            _setAside.Remove(node.Id); // slid against the figure now
             Refresh();
             _scene.PlaceGizmo(_build);
             SetStatusText(Localization.T("builder.slid", result.Distance.ToString("0.0", System.Globalization.CultureInfo.CurrentCulture), result.Touched));
@@ -542,6 +549,7 @@ public partial class BuilderView : HSplitContainer
     private void Open(Build build)
     {
         _build = build;
+        _setAside.Clear();
         _name.Text = build.Name;
         _savePreset.Disabled = build.ModelId is null;
         _scene.Clear();
@@ -733,7 +741,7 @@ public partial class BuilderView : HSplitContainer
         FillOwnSockets();
         FillSocketList();
         _roll.SetValueNoSignal(_selected?.Attachment is { } a ? Mathf.RadToDeg(a.RollRadians) : 0);
-        _roll.Editable = _selected?.Attachment is not null;
+        _roll.Editable = _selected?.Attachment is { Loose: false };
         ShowSockets();
     }
 
@@ -1005,6 +1013,7 @@ public partial class BuilderView : HSplitContainer
         try
         {
             _build.Attach(_selected, parent, parentSocket, own[_ownSocket.Selected], Mathf.DegToRad((float)_roll.Value));
+            _setAside.Remove(_selected.Id); // joined to the figure now
             Refresh();
         }
         catch (InvalidOperationException error)
@@ -1015,11 +1024,10 @@ public partial class BuilderView : HSplitContainer
 
     private void Reroll()
     {
-        if (_build is null || _selected?.Attachment is null || _selected.ParentId is not { } parentId || _build.Find(parentId) is not { } parent)
+        if (_build is null || _selected?.Attachment is not { Loose: false } a || _selected.ParentId is not { } parentId || _build.Find(parentId) is not { } parent)
         {
             return;
         }
-        var a = _selected.Attachment;
         var parentSocket = _sockets.TryGetValue(parent.FilePath, out var pe) ? pe.Sockets.FirstOrDefault(s => s.Kind == a.ParentKind && s.Label == a.ParentLabel) : null;
         var ownSocket = CurrentSockets()?.FirstOrDefault(s => s.Kind == a.ChildKind && s.Label == a.ChildLabel);
         if (parentSocket is null || ownSocket is null)
@@ -1126,21 +1134,41 @@ public partial class BuilderView : HSplitContainer
                 return;
             }
             _scene.Retry(path);
-            var node = _build.Add(assets.Key, path, part.Name, _build.Root);
+            var build = _build;
+            var node = build.Add(assets.Key, path, part.Name, build.Root);
             await EnsureSockets(node, refresh: false);
-            if (!IsInstanceValid(this))
+            if (!IsInstanceValid(this) || _build != build)
             {
                 return;
             }
-            if (!TryAutoSnap(node) && _build.Root is { } root && root != node)
+            var status = Localization.T("builder.added", part.Name);
+            var inPlace = await InPlaceAlready(build, node, part, assets);
+            if (!IsInstanceValid(this) || _build != build)
             {
+                return;
+            }
+            if (inPlace)
+            {
+                status = Localization.T("builder.kept_in_place", part.Name); // an assembled kit's part, exported where it belongs
+            }
+            else if (AutoSnap.Choose(build, node, part.Type, n => CurrentSocketsOf(n), n => _setAside.Contains(n.Id)) is { } choice)
+            {
+                await SnapChosen(build, node, choice);
+            }
+            else if (build.Root is { } root && root != node)
+            {
+                _setAside.Add(node.Id);
                 // nothing to snap to: put it beside the build so it doesn't hide inside
                 var size = assets.Max - assets.Min;
-                _build.SetWorldTransform(node, System.Numerics.Matrix4x4.CreateTranslation(-assets.Min + new NVector3(BuildWidth() + 10f, 0, 0) - new NVector3(0, size.Y / 2, 0)));
+                build.SetWorldTransform(node, System.Numerics.Matrix4x4.CreateTranslation(-assets.Min + new NVector3(BuildWidth() + 10f, 0, 0) - new NVector3(0, size.Y / 2, 0)));
+            }
+            if (!IsInstanceValid(this) || _build != build)
+            {
+                return;
             }
             Select(node);
             Refresh();
-            SetStatusText(Localization.T("builder.added", part.Name));
+            SetStatusText(status);
         }
         catch (Exception error)
         {
@@ -1148,33 +1176,99 @@ public partial class BuilderView : HSplitContainer
         }
     }
 
-    /// <summary>Snaps a new part to the first free parent socket of a kind it has itself.</summary>
-    private bool TryAutoSnap(BuildNode node)
+    /// <summary>
+    /// True when the new part comes from the same model as parts of the build and already touches
+    /// one of them where it lies (assembled kits are exported in place): it stays put.
+    /// </summary>
+    private async Task<bool> InPlaceAlready(Build build, BuildNode node, PartEntry part, PartAssets assets)
     {
-        if (_build is null || CurrentSocketsOf(node) is not { } own)
+        var assembled = await LoadoutAssembled(part);
+        var added = BasePlacement.WorldBounds(assets.Bounds(node.Name), build.WorldTransform(node));
+        var same = new List<PartBounds>();
+        foreach (var other in build.Nodes.Where(n => n != node && FindPart(n.FilePath)?.Model == part.Model).ToList())
         {
-            return false;
-        }
-        foreach (var candidate in _build.Nodes.Where(n => n != node))
-        {
-            if (!_sockets.TryGetValue(candidate.FilePath, out var entry))
+            var otherAssets = await _cache.Get(other.FilePath);
+            same.Add(BasePlacement.WorldBounds(otherAssets.Bounds(other.Name), build.WorldTransform(other)));
+            // the kit already in the build may be the assembled one (CaptainFinal's body), even when
+            // the new part's own folder, full of alternatives, is not
+            if (!assembled && FindPart(other.FilePath) is { } otherPart)
             {
-                continue;
-            }
-            foreach (var parentSocket in entry.Sockets.Where(s => s.Kind != SocketKind.Custom))
-            {
-                var taken = _build.Children(candidate).Any(c => c.Attachment is { } a && a.ParentKind == parentSocket.Kind && a.ParentLabel == parentSocket.Label)
-                    // the face the candidate itself hangs from (a hand's wrist on its arm) is not free either
-                    || (candidate.Attachment is { } hanging && hanging.ChildKind == parentSocket.Kind && hanging.ChildLabel == parentSocket.Label);
-                var mine = own.FirstOrDefault(s => s.Kind == parentSocket.Kind);
-                if (!taken && mine is not null)
-                {
-                    _build.Attach(node, candidate, parentSocket, mine);
-                    return true;
-                }
+                assembled = await LoadoutAssembled(otherPart);
             }
         }
-        return false;
+        return assembled && AutoSnap.AlreadyInPlace(added, same);
+    }
+
+    /// <summary>A file's bounds, or null when it can't be read (a broken file in a kit doesn't stop adding its other parts).</summary>
+    private PartBounds? ReadableBounds(string path)
+    {
+        try
+        {
+            return _cache.BoundsOf(path);
+        }
+        catch (Exception e) when (e is System.IO.IOException or FormatException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Whether the loadout a part belongs to lies in assembled pose (measured once per session).</summary>
+    private async Task<bool> LoadoutAssembled(PartEntry part)
+    {
+        var loadout = BuildStarter.LoadoutOf(part);
+        var key = part.Model.Id + "|" + loadout;
+        if (!_assembledLoadouts.TryGetValue(key, out var assembled))
+        {
+            var files = part.Model.Parts.Where(p => BuildStarter.LoadoutOf(p) == loadout && VariantGrouper.IsPreviewable(p.PreferredFile.Path)).Select(p => p.PreferredFile.Path).ToList();
+            assembled = await Task.Run(() => AutoSnap.LoadoutIsAssembled(files.Select(ReadableBounds).OfType<PartBounds>().ToList()));
+            _assembledLoadouts[key] = assembled;
+        }
+        return assembled;
+    }
+
+    /// <summary>
+    /// Snaps a part onto the joint <see cref="AutoSnap"/> chose. A joint with an estimated socket
+    /// only moves the part there (its turn is kept) and then seats it with <see cref="KitFitter"/>
+    /// along the parent socket's direction: a ball-jointed torso drops onto the hips, a helmet into
+    /// its collar.
+    /// </summary>
+    private async Task SnapChosen(Build build, BuildNode node, SnapChoice choice)
+    {
+        if (!choice.Loose)
+        {
+            build.Attach(node, choice.Parent, choice.ParentSocket, choice.Own);
+            return;
+        }
+        var parentInBuild = Mating.Transform(choice.ParentSocket, build.WorldTransform(choice.Parent));
+        build.SetWorldTransform(node, AutoSnap.LooseTransform(build.WorldTransform(node), choice.Own, parentInBuild));
+        var points = new List<NVector3>();
+        var targets = new List<(MeshData, System.Numerics.Matrix4x4)>();
+        foreach (var n in build.Nodes.ToList())
+        {
+            var assets = await _cache.Get(n.FilePath);
+            if (n == node)
+            {
+                points.AddRange(KitFitter.Sample(assets.Working, build.WorldTransform(n)));
+            }
+            else
+            {
+                targets.Add((assets.Working, build.WorldTransform(n)));
+            }
+        }
+        var down = -NVector3.Normalize(parentInBuild.Normal);
+        // start a little before the joint, so a part that already sinks in can come back out
+        var back = -down * 3f;
+        var lifted = points.Select(p => p + back).ToList();
+        var seat = await Task.Run(() => KitFitter.Slide(lifted, targets, down, 12f));
+        if (IsInstanceValid(this) && _build == build)
+        {
+            var world = build.WorldTransform(node);
+            if (seat is not null)
+            {
+                world *= System.Numerics.Matrix4x4.CreateTranslation(back + down * seat.Distance);
+            }
+            build.AttachLoose(node, choice.Parent, choice.ParentSocket, choice.Own, world);
+        }
     }
 
     private async void SwapPart(int index)

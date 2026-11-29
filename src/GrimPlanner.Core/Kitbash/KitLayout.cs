@@ -121,24 +121,8 @@ public static class KitLayoutDetector
         {
             return null;
         }
-        var group = new int[parts.Count];
-        for (var i = 0; i < group.Length; i++)
-        {
-            group[i] = i;
-        }
-        int Find(int i) => group[i] == i ? i : group[i] = Find(group[i]);
-        for (var i = 0; i < parts.Count; i++)
-        {
-            for (var j = i + 1; j < parts.Count; j++)
-            {
-                if (parts[i].Touches(parts[j], TouchToleranceMm))
-                {
-                    group[Find(i)] = Find(j);
-                }
-            }
-        }
-        var root = Find(0);
-        var core = Enumerable.Range(0, parts.Count).Where(i => Find(i) == root).ToList();
+        var group = Groups(parts);
+        var core = Enumerable.Range(0, parts.Count).Where(i => group[i] == group[0]).ToList();
         if (core.Count < 3 || core.Count == parts.Count)
         {
             return null;
@@ -146,7 +130,11 @@ public static class KitLayoutDetector
         return Detect(core.Select(i => parts[i]).ToList()) == KitLayout.AssembledPose ? core : null;
     }
 
-    private static int LargestGroup(IReadOnlyList<PartBounds> parts)
+    private static int LargestGroup(IReadOnlyList<PartBounds> parts) =>
+        Groups(parts).GroupBy(g => g).Max(g => g.Count());
+
+    /// <summary>For each part, the id of its group of touching parts (parts touching through others share one).</summary>
+    private static int[] Groups(IReadOnlyList<PartBounds> parts)
     {
         var group = new int[parts.Count];
         for (var i = 0; i < group.Length; i++)
@@ -164,6 +152,10 @@ public static class KitLayoutDetector
                 }
             }
         }
-        return Enumerable.Range(0, parts.Count).GroupBy(Find).Max(g => g.Count());
+        for (var i = 0; i < group.Length; i++)
+        {
+            group[i] = Find(i);
+        }
+        return group;
     }
 }

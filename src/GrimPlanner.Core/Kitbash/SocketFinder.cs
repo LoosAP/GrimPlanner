@@ -43,7 +43,8 @@ public static class SocketFinder
     private const float WristSliceMm = 1f;
     /// <summary>Cosine within which an arm face counts as looking straight at the body (about 25 degrees).</summary>
     private const float StraightCos = 0.9f;
-    private const string EstimatedLabel = "estimated";
+    /// <summary>The label of a socket placed from the part's outline rather than found on a flat face.</summary>
+    public const string EstimatedLabel = "estimated";
 
     // Not PartClassifier's arm words: those include "arm" and lack "grip".
     private static readonly HashSet<string> HandWords = new(StringComparer.Ordinal) { "hand", "hands", "fist", "gauntlet", "grip" };
@@ -144,6 +145,19 @@ public static class SocketFinder
         var normal = top ? Vector3.UnitZ : -Vector3.UnitZ;
         var socket = new Socket(kind, new Vector3(middle.X, middle.Y, top ? max.Z : min.Z), normal, UpFor(normal), EstimatedLabel).Normalized();
         return new SocketProposal(socket, 0f, radius);
+    }
+
+    /// <summary>The largest face (after the wrist, index 0) standing across the wrist's direction, or -1.</summary>
+    private static int GripIndex(List<Region> regions)
+    {
+        for (var i = 1; i < regions.Count; i++)
+        {
+            if (MathF.Abs(Vector3.Dot(regions[i].Normal, regions[0].Normal)) < 0.5f)
+            {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /// <summary>A separate hand ("Hand_grip", "bolt pistol hand"): named for a hand but not for an arm.</summary>
@@ -274,8 +288,9 @@ public static class SocketFinder
         {
             var region = regions[i];
             var n = region.Normal;
-            // a separate hand joins an arm at its largest face, whatever its type says
-            var kind = hand ? (i == 0 ? SocketKind.Hand : SocketKind.Custom) : type switch
+            // a separate hand joins an arm at its largest face, whatever its type says; the largest face
+            // across from that wrist is where it holds a weapon (Primaris "Hand_grip": wrist -X, grip on top)
+            var kind = hand ? (i == 0 ? SocketKind.Hand : i == GripIndex(regions) ? SocketKind.Grip : SocketKind.Custom) : type switch
             {
                 PartType.Head => n.Z < -0.6f ? SocketKind.Neck : SocketKind.Custom, // a neck looks down
                 PartType.Backpack => i == 0 ? SocketKind.Back : SocketKind.Custom,

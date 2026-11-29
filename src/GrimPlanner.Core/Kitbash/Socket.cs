@@ -14,6 +14,8 @@ public enum SocketKind
     Waist,
     Back,
     Base,
+    /// <summary>Where a separate hand holds a weapon: a weapon's Hand socket fits here.</summary>
+    Grip,
 }
 
 /// <summary>

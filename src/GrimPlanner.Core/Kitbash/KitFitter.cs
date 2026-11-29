@@ -20,8 +20,10 @@ public sealed record SlideResult(float Distance, int Contact, int Inside, int To
 /// </summary>
 public static class KitFitter
 {
-    /// <summary>Size of a distance-field cell.</summary>
+    /// <summary>Size of a distance-field cell for figure-sized parts; bigger regions use bigger cells.</summary>
     public const float CellMm = 0.4f;
+    /// <summary>The field never holds more cells than this (about 130 MB): a 150 mm part gets coarser cells instead.</summary>
+    public const int MaxCells = 16_000_000;
     /// <summary>A point this close to a surface touches it.</summary>
     public const float TouchMm = 0.4f;
     /// <summary>
@@ -100,13 +102,15 @@ public static class KitFitter
     private sealed class DistanceField
     {
         private readonly Vector3 _min;
+        private readonly float _cell;
         private readonly int _nx, _ny, _nz;
         private readonly float[] _distance;
         private readonly int[] _owner;
 
-        private DistanceField(Vector3 min, int nx, int ny, int nz)
+        private DistanceField(Vector3 min, float cell, int nx, int ny, int nz)
         {
             _min = min;
+            _cell = cell;
             _nx = nx;
             _ny = ny;
             _nz = nz;
@@ -124,15 +128,17 @@ public static class KitFitter
                 lo = Vector3.Min(lo, Vector3.Min(p, p + travel));
                 hi = Vector3.Max(hi, Vector3.Max(p, p + travel));
             }
-            lo -= new Vector3(BandMm + CellMm);
-            hi += new Vector3(BandMm + CellMm);
-            var size = (hi - lo) / CellMm;
-            // a guard against huge regions (a part slid across a whole diorama): coarse but bounded
-            var nx = Math.Clamp((int)size.X + 1, 1, 600);
-            var ny = Math.Clamp((int)size.Y + 1, 1, 600);
-            var nz = Math.Clamp((int)size.Z + 1, 1, 600);
-            var field = new DistanceField(lo, nx, ny, nz);
-            var reach = (int)MathF.Ceiling(BandMm / CellMm);
+            // big regions (a 150 mm walker part, a long slide) get bigger cells, so memory stays bounded
+            var extent = hi - lo + new Vector3(2 * (BandMm + CellMm));
+            var cell = MathF.Max(CellMm, MathF.Cbrt(extent.X * extent.Y * extent.Z / MaxCells) * 1.01f);
+            lo -= new Vector3(BandMm + cell);
+            hi += new Vector3(BandMm + cell);
+            var size = (hi - lo) / cell;
+            var nx = Math.Max((int)size.X + 1, 1);
+            var ny = Math.Max((int)size.Y + 1, 1);
+            var nz = Math.Max((int)size.Z + 1, 1);
+            var field = new DistanceField(lo, cell, nx, ny, nz);
+            var reach = (int)MathF.Ceiling(BandMm / cell) + 1;
             for (var k = 0; k < targets.Count; k++)
             {
                 cancel.ThrowIfCancellationRequested();
@@ -178,7 +184,7 @@ public static class KitFitter
 
         private void Splat(Vector3 q, Vector3 normal, int owner, int reach)
         {
-            var c = (q - _min) / CellMm;
+            var c = (q - _min) / _cell;
             int cx = (int)c.X, cy = (int)c.Y, cz = (int)c.Z;
             for (var z = Math.Max(0, cz - reach); z <= Math.Min(_nz - 1, cz + reach); z++)
             {
@@ -186,7 +192,7 @@ public static class KitFitter
                 {
                     for (var x = Math.Max(0, cx - reach); x <= Math.Min(_nx - 1, cx + reach); x++)
                     {
-                        var p = _min + new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) * CellMm;
+                        var p = _min + new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) * _cell;
                         var d = Vector3.Distance(p, q);
                         var index = (z * _ny + y) * _nx + x;
                         if (d <= BandMm && d < MathF.Abs(_distance[index]))
@@ -205,7 +211,7 @@ public static class KitFitter
             var touched = new HashSet<int>();
             foreach (var p in moving)
             {
-                var c = (p + shift - _min) / CellMm;
+                var c = (p + shift - _min) / _cell;
                 if (c.X < 0 || c.Y < 0 || c.Z < 0)
                 {
                     continue;

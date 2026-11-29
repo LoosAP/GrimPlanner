@@ -23,8 +23,12 @@ public sealed class BuildNode
     public Painting.NodePaint? Paint { get; set; }
 }
 
-/// <summary>Which sockets a snapped node uses, and the turn around the joint.</summary>
-public sealed record SocketRef(SocketKind ParentKind, string? ParentLabel, SocketKind ChildKind, string? ChildLabel, float RollRadians);
+/// <summary>
+/// Which sockets a snapped node uses, and the turn around the joint. A loose joint (an estimated
+/// socket on either side) only records where the part sits: its transform was seated by sliding,
+/// not computed from the sockets, so it is never re-snapped from them.
+/// </summary>
+public sealed record SocketRef(SocketKind ParentKind, string? ParentLabel, SocketKind ChildKind, string? ChildLabel, float RollRadians, bool Loose = false);
 
 /// <summary>An assembled miniature: a tree of parts. A preset is the default build of a model.</summary>
 public sealed class Build
@@ -90,6 +94,22 @@ public sealed class Build
         Touch();
     }
 
+    /// <summary>
+    /// Hangs <paramref name="node"/> on <paramref name="parent"/> at the given build-space transform
+    /// and records the sockets as a loose joint, so they count as taken.
+    /// </summary>
+    public void AttachLoose(BuildNode node, BuildNode parent, Socket parentSocket, Socket childSocket, Matrix4x4 world)
+    {
+        if (node == parent || IsAncestor(node, parent))
+        {
+            throw new InvalidOperationException("a part can't be attached to itself or to a part attached to it");
+        }
+        node.ParentId = parent.Id;
+        node.LocalTransform = ToLocal(world, parent.Id);
+        node.Attachment = new SocketRef(parentSocket.Kind, parentSocket.Label, childSocket.Kind, childSocket.Label, 0f, Loose: true);
+        Touch();
+    }
+
     /// <summary>Unsnaps a node but leaves it where it is in the build.</summary>
     public void Detach(BuildNode node)
     {
@@ -119,7 +139,11 @@ public sealed class Build
         node.PartKey = partKey;
         node.FilePath = filePath;
         node.Name = name;
-        if (node.Attachment is { } attachment && parentSocket is not null && newChildSocket is not null && node.ParentId is not null)
+        if (node.Attachment is { Loose: true })
+        {
+            node.Attachment = null; // a loose joint was seated for the old part, not the new one
+        }
+        else if (node.Attachment is { } attachment && parentSocket is not null && newChildSocket is not null && node.ParentId is not null)
         {
             node.LocalTransform = Mating.ChildTransform(parentSocket, newChildSocket, attachment.RollRadians);
             node.Attachment = attachment with { ChildKind = newChildSocket.Kind, ChildLabel = newChildSocket.Label };

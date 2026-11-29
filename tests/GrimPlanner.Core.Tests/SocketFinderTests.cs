@@ -210,7 +210,19 @@ public sealed class SocketFinderTests
             Face(-2.7f, 0, 3.3f, -Vector3.UnitX, 4.3f),
             Face(0, 0, 5, Vector3.UnitZ, 4.1f));
 
-        Assert.Equal(new[] { SocketKind.Hand, SocketKind.Custom }, kinds);
+        // the top face stands across the wrist: that is where the weapon goes
+        Assert.Equal(new[] { SocketKind.Hand, SocketKind.Grip }, kinds);
+    }
+
+    [Fact]
+    public void A_hand_face_parallel_to_the_wrist_is_no_grip()
+    {
+        var kinds = LabelKinds(PartType.Arm, "Hand_grip", 5,
+            Face(-2.7f, 0, 3.3f, -Vector3.UnitX, 4.3f),
+            Face(2.5f, 0, 3.3f, Vector3.UnitX, 3f),
+            Face(0, 1.8f, 3, Vector3.UnitY, 2.6f));
+
+        Assert.Equal(new[] { SocketKind.Hand, SocketKind.Custom, SocketKind.Grip }, kinds);
     }
 
     [Theory]
