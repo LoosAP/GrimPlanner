@@ -506,6 +506,55 @@ public sealed class ResolverCaseTests : IDisposable
     }
 
     [Fact]
+    public void Absurd_unit_sizes_are_capped()
+    {
+        var unit = $"""
+            <selectionEntries><selectionEntry id="u" name="Horde" type="unit">
+              {Models(10, 2000000000)}
+              <costs><cost name="pts" typeId="pts" value="5"/></costs>
+            </selectionEntry></selectionEntries>
+            """;
+
+        var sheet = Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", unit))).Datasheets.Single();
+
+        Assert.True(sheet.MaxModels <= 10 + 200);
+        Assert.True(sheet.Sizes.Count <= 201);
+    }
+
+    [Fact]
+    public void A_catalogue_with_endless_modifiers_is_refused()
+    {
+        // modifiers without conditions cost work too: 30,000 of them at every one of 201 sizes
+        var modifiers = string.Concat(Enumerable.Repeat("<modifier field=\"pts\" type=\"increment\" value=\"0\"/>", 30_000));
+        var unit = $"""
+            <selectionEntries><selectionEntry id="u" name="Horde" type="unit">
+              <modifiers>{modifiers}</modifiers>
+              {Models(1, 201)}
+              <costs><cost name="pts" typeId="pts" value="5"/></costs>
+            </selectionEntry></selectionEntries>
+            """;
+        var watch = global::System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.Throws<FormatException>(() => Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", unit))));
+        Assert.True(watch.ElapsedMilliseconds < 5000, $"took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void A_catalogue_with_endless_conditions_is_refused()
+    {
+        // one option with a million category conditions, offered by many units
+        var conditions = string.Concat(Enumerable.Repeat("<condition childId=\"cat\" field=\"selections\" scope=\"ancestor\" type=\"notInstanceOf\" value=\"1\"/>", 300_000));
+        var group = $"""
+            <sharedSelectionEntryGroups><selectionEntryGroup id="g" name="G"><selectionEntries>
+              <selectionEntry id="o" name="O" type="upgrade"><modifiers><modifier field="hidden" type="set" value="true"><conditions>{conditions}</conditions></modifier></modifiers></selectionEntry>
+            </selectionEntries></selectionEntryGroup></sharedSelectionEntryGroups>
+            """;
+        var units = string.Concat(Enumerable.Range(0, 30).Select(i => $"""<selectionEntry id="u{i}" name="U{i}" type="unit"><entryLinks><entryLink id="l{i}" name="G" targetId="g" type="selectionEntryGroup"/></entryLinks></selectionEntry>"""));
+
+        Assert.Throws<FormatException>(() => Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", $"<selectionEntries>{units}</selectionEntries>{group}"))));
+    }
+
+    [Fact]
     public void A_catalogue_without_its_game_system_is_an_error_not_free_units()
     {
         var other = System.Replace("id=\"sys\"", "id=\"other-sys\"");

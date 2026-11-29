@@ -44,6 +44,13 @@ public static class PaintGuide
         return entries;
     }
 
+    /// <summary>
+    /// The guide from regions as far as they are known: a part never split into regions counts with its
+    /// main role (from its part type), so a guide or shopping list covers every part.
+    /// </summary>
+    public static IReadOnlyList<GuideEntry> ForKnown(Build build, ChapterScheme scheme, Func<string, PartRegions?> regionsOf, Func<BuildNode, Library.PartType> typeOf) =>
+        For(build, key => regionsOf(key) ?? PartRegions.Single(RegionFinder.DefaultRole(typeOf(build.Nodes.First(n => n.PartKey == key)))), scheme);
+
     /// <summary>Every paint the guide uses, without repeats, in guide order.</summary>
     public static IReadOnlyList<string> PaintsUsed(IEnumerable<GuideEntry> guide) =>
         guide.SelectMany(e => e.Recipe?.PaintIds ?? (e.PaintId is { } id ? new[] { id } : Array.Empty<string>()))

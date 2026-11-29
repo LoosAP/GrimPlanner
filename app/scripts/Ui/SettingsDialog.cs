@@ -16,6 +16,10 @@ public partial class SettingsDialog : ConfirmationDialog
     private CheckBox _builderEnabled = null!;
     private CheckBox _paintingEnabled = null!;
     private CheckBox _armyEnabled = null!;
+    private CheckBox _collectionEnabled = null!;
+    private CheckBox _inventoryEnabled = null!;
+    private CheckBox _rendersEnabled = null!;
+    private CheckBox _listExportEnabled = null!;
     private SpinBox _plateWidth = null!;
     private SpinBox _plateDepth = null!;
     private FileDialog _folderDialog = null!;
@@ -73,7 +77,15 @@ public partial class SettingsDialog : ConfirmationDialog
         form.AddChild(_paintingEnabled);
         _armyEnabled = new CheckBox { Text = Localization.T("settings.army") };
         form.AddChild(_armyEnabled);
-        _builderEnabled.Toggled += on => _paintingEnabled.Disabled = !on; // painting lives in the builder
+        _collectionEnabled = new CheckBox { Text = Localization.T("settings.collection") };
+        form.AddChild(_collectionEnabled);
+        _inventoryEnabled = new CheckBox { Text = Localization.T("settings.inventory") };
+        form.AddChild(_inventoryEnabled);
+        _rendersEnabled = new CheckBox { Text = Localization.T("settings.renders") };
+        form.AddChild(_rendersEnabled);
+        _listExportEnabled = new CheckBox { Text = Localization.T("settings.export") };
+        form.AddChild(_listExportEnabled);
+        _builderEnabled.Toggled += on => _paintingEnabled.Disabled = _rendersEnabled.Disabled = !on; // both live in the builder
         form.AddChild(Row("settings.plate_width", _plateWidth = new SpinBox { MinValue = 50, MaxValue = 2000, Step = 1, Suffix = "mm" }));
         form.AddChild(Row("settings.plate_depth", _plateDepth = new SpinBox { MinValue = 50, MaxValue = 2000, Step = 1, Suffix = "mm" }));
 
@@ -102,6 +114,10 @@ public partial class SettingsDialog : ConfirmationDialog
             _draft.BuilderEnabled = _builderEnabled.ButtonPressed;
             _draft.PaintingEnabled = _paintingEnabled.ButtonPressed;
             _draft.ArmyEnabled = _armyEnabled.ButtonPressed;
+            _draft.CollectionEnabled = _collectionEnabled.ButtonPressed;
+            _draft.InventoryEnabled = _inventoryEnabled.ButtonPressed;
+            _draft.RendersEnabled = _rendersEnabled.ButtonPressed;
+            _draft.ListExportEnabled = _listExportEnabled.ButtonPressed;
             _draft.PlateWidthMm = (int)_plateWidth.Value;
             _draft.PlateDepthMm = (int)_plateDepth.Value;
             _draft.Normalize();
@@ -120,7 +136,12 @@ public partial class SettingsDialog : ConfirmationDialog
         _builderEnabled.ButtonPressed = _draft.BuilderEnabled;
         _paintingEnabled.ButtonPressed = _draft.PaintingEnabled;
         _armyEnabled.ButtonPressed = _draft.ArmyEnabled;
+        _collectionEnabled.ButtonPressed = _draft.CollectionEnabled;
+        _inventoryEnabled.ButtonPressed = _draft.InventoryEnabled;
+        _rendersEnabled.ButtonPressed = _draft.RendersEnabled;
+        _listExportEnabled.ButtonPressed = _draft.ListExportEnabled;
         _paintingEnabled.Disabled = !_draft.BuilderEnabled;
+        _rendersEnabled.Disabled = !_draft.BuilderEnabled;
         _plateWidth.Value = _draft.PlateWidthMm;
         _plateDepth.Value = _draft.PlateDepthMm;
         PopupCentered();

@@ -72,9 +72,13 @@ public partial class PaintPanel : ScrollContainer
     private RichTextLabel _guideText = null!;
     private FileDialog _decalDialog = null!;
 
+    private InventoryDialog? _inventory;
+    private bool _inventoryEnabled;
+
     public void Setup(KitbashStore store, PartCache cache, BuilderScene scene, Func<Catalog> catalog,
-        Func<Build?> build, Func<BuildNode?> selected, Action<string> status)
+        Func<Build?> build, Func<BuildNode?> selected, Action<string> status, bool inventoryEnabled = false)
     {
+        _inventoryEnabled = inventoryEnabled;
         _store = store;
         _cache = cache;
         _scene = scene;
@@ -98,14 +102,9 @@ public partial class PaintPanel : ScrollContainer
         get
         {
             var build = _build();
-            if (build?.SchemeId is { } id && _schemes.FirstOrDefault(s => s.Id == id) is { } chosen)
-            {
-                return chosen;
-            }
-            var tags = build?.ModelId is { } modelId && _catalog().Models.FirstOrDefault(m => m.Id == modelId) is { } model
-                ? model.Tags.Values
-                : Enumerable.Empty<string>();
-            return SchemeLibrary.ForTags(_schemes, tags);
+            return build is null
+                ? SchemeLibrary.ForTags(_schemes, Enumerable.Empty<string>())
+                : SchemeLibrary.ForBuild(build, _schemes, TagsOfModel);
         }
     }
 
@@ -178,6 +177,12 @@ public partial class PaintPanel : ScrollContainer
         };
         box.AddChild(_paintList);
         box.AddChild(SmallButton("paint.add_paint", () => _customPaint.Open(AddCustomPaint)));
+        if (_inventoryEnabled)
+        {
+            box.AddChild(SmallButton("paint.my_paints", () => _inventory!.Open(_store, _paints)));
+            _inventory = new InventoryDialog();
+            AddChild(_inventory);
+        }
 
         box.AddChild(new HSeparator());
         box.AddChild(Heading("paint.decals"));
@@ -615,8 +620,8 @@ public partial class PaintPanel : ScrollContainer
 
     private void LoadCatalogs()
     {
-        _paints = PaintCatalog.WithBuiltIn(_store.ListPaints());
-        _schemes = SchemeLibrary.BuiltIn.Concat(_store.ListSchemes()).ToList();
+        _paints = _store.LoadPaintCatalog();
+        _schemes = _store.LoadSchemes().ToList();
     }
 
     private void FillSchemes()
@@ -730,7 +735,10 @@ public partial class PaintPanel : ScrollContainer
         }
         var scheme = CurrentScheme;
         var regions = KnownRegions();
-        var guide = PaintGuide.For(build, key => regions.TryGetValue(key, out var r) ? r : null, scheme);
+        // parts not opened in paint mode yet: their saved regions, else their main role
+        var guide = PaintGuide.ForKnown(build, scheme, key => regions.TryGetValue(key, out var r) ? r : _store.GetRegions(key), TypeOf);
+        var owned = _inventoryEnabled ? _store.OwnedPaints() : null;
+        _owned = owned;
         var text = new System.Text.StringBuilder();
         text.AppendLine($"[b]{Escape(build.Name)}[/b] · {Escape(scheme.Name)}\n");
         foreach (var entry in guide)
@@ -750,6 +758,19 @@ public partial class PaintPanel : ScrollContainer
             }
             text.AppendLine($"[color=#8a8f98]{Localization.T("paint.guide_parts", string.Join(", ", entry.Parts.Select(Escape)))}[/color]\n");
         }
+        if (owned is not null)
+        {
+            var toBuy = GrimPlanner.Core.Collection.ShoppingList.For(PaintGuide.PaintsUsed(guide), owned, _paints);
+            text.AppendLine($"[b]{Localization.T("paint.guide_to_buy")}[/b]");
+            foreach (var item in toBuy)
+            {
+                text.AppendLine($"  [color={item.Paint?.Hex ?? "#808080"}]■[/color] {Escape(item.Paint?.DisplayName ?? item.PaintId)}");
+            }
+            if (toBuy.Count == 0)
+            {
+                text.AppendLine("  –");
+            }
+        }
         _guideText.Text = text.ToString();
         _guide.PopupCentered();
     }
@@ -763,10 +784,14 @@ public partial class PaintPanel : ScrollContainer
         var paint = _paints.Find(paintId);
         var label = key is null ? string.Empty : Localization.T(key) + ": ";
         var hex = paint?.Hex ?? "#808080";
-        text.AppendLine($"  [color={hex}]■[/color] {label}{Escape(paint?.DisplayName ?? paintId)}");
+        var have = _owned?.Contains(paintId) == true ? "  ✓" : string.Empty;
+        text.AppendLine($"  [color={hex}]■[/color] {label}{Escape(paint?.DisplayName ?? paintId)}{have}");
     }
 
     private static string Escape(string text) => text.Replace("[", "[lb]");
+
+    /// <summary>Paints on the shelf while a guide is being written (null when the inventory is off).</summary>
+    private IReadOnlySet<string>? _owned;
 
     // ---------- showing ----------
 
@@ -862,8 +887,10 @@ public partial class PaintPanel : ScrollContainer
         });
     }
 
-    private PartType TypeOf(BuildNode node) =>
-        _catalog().Parts.FirstOrDefault(p => p.Files.Any(f => string.Equals(f.Path, node.FilePath, StringComparison.OrdinalIgnoreCase)))?.Type ?? PartType.Other;
+    private PartType TypeOf(BuildNode node) => _catalog().FindPart(node.FilePath)?.Type ?? PartType.Other;
+
+    private IEnumerable<string?> TagsOfModel(string modelId) =>
+        _catalog().Models.FirstOrDefault(m => m.Id == modelId)?.Tags.Values ?? Enumerable.Empty<string>();
 
     private static NodePaint PaintOf(BuildNode node) => node.Paint ??= new NodePaint();
 

@@ -130,6 +130,10 @@ public sealed class Catalog
 
     public static Catalog Empty { get; } = new(Array.Empty<ModelEntry>(), Array.Empty<string>());
 
+    /// <summary>The part one of whose files is at <paramref name="path"/>, if it is in the library.</summary>
+    public PartEntry? FindPart(string? path) =>
+        path is null ? null : Parts.FirstOrDefault(p => p.Files.Any(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>Distinct values of a tag, sorted, with the number of models carrying each.</summary>
     public IReadOnlyList<(string Value, int Count)> TagValues(string key, Func<ModelEntry, bool>? where = null) =>
         Models.Where(m => where is null || where(m))

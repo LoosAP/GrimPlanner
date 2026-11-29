@@ -1,5 +1,8 @@
+using GrimPlanner.App.Painting;
 using GrimPlanner.App.Services;
 using GrimPlanner.Core.Army;
+using GrimPlanner.Core.Collection;
+using GrimPlanner.Core.Painting;
 using GrimPlanner.Core.Kitbash;
 using GrimPlanner.Core.Library;
 using GrimPlanner.Core.Settings;
@@ -50,6 +53,14 @@ public partial class ArmyView : HSplitContainer
     private OptionButton _build = null!;
     private LineEdit _notes = null!;
     private GameDataDialog _dataDialog = null!;
+    private OptionButton? _unitStatus;
+    private Label? _progress;
+    private ItemList? _todo;
+    private FileDialog? _exportDialog;
+    private string _exportKind = "text";
+    private AcceptDialog? _shopping;
+    private InventoryDialog? _inventory;
+    private RichTextLabel? _shoppingText;
 
     public void Setup(KitbashStore store, Func<Catalog> catalog, Func<AppSettings> settings, Action<string> saveGameDataUrl)
     {
@@ -77,6 +88,21 @@ public partial class ArmyView : HSplitContainer
         AddChild(right);
         right.AddChild(BuildMiddle());
         right.AddChild(BuildRight());
+        if (_settings().ListExportEnabled)
+        {
+            _exportDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.SaveFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true };
+            _exportDialog.FileSelected += Export;
+            AddChild(_exportDialog);
+        }
+        if (_settings().InventoryEnabled)
+        {
+            _shopping = new AcceptDialog { Title = Localization.T("collection.shopping_title") };
+            _shoppingText = new RichTextLabel { BbcodeEnabled = true, CustomMinimumSize = new Vector2(560, 420), SelectionEnabled = true };
+            _shopping.AddChild(_shoppingText);
+            AddChild(_shopping);
+            _inventory = new InventoryDialog();
+            AddChild(_inventory);
+        }
         _dataDialog = new GameDataDialog();
         _dataDialog.Changed += ReloadFiles;
         AddChild(_dataDialog);
@@ -124,6 +150,149 @@ public partial class ArmyView : HSplitContainer
         _sheetSearch.Text = "Intercessor";
         FillSheets();
         ShowSheet(Math.Max(0, _shownSheets.FindIndex(s => s.Name == "Intercessor Squad")));
+    }
+
+    /// <summary>A model's collection status changed in the library: progress follows.</summary>
+    public void CollectionChanged() => ShowReport();
+
+    private void ShowProgress()
+    {
+        if (_progress is null || _todo is null)
+        {
+            return;
+        }
+        _todo.Clear();
+        if (_list is null)
+        {
+            _progress.Text = string.Empty;
+            return;
+        }
+        var statuses = _store.ModelStatuses();
+        var buildModels = _store.ListBuilds().ToDictionary(b => b.Id, b => b.ModelId);
+        var progress = ArmyProgress.For(_list, id => statuses.TryGetValue(id, out var status) ? status : null,
+            build => buildModels.TryGetValue(build, out var model) ? model : null);
+        var (painted, total) = ArmyProgress.Summary(progress);
+        _progress.Text = Localization.T("collection.progress", painted, total);
+        foreach (var item in progress.Where(p => p.Next is not null))
+        {
+            _todo.AddItem(Localization.T("collection.next." + item.Next, item.Unit));
+        }
+    }
+
+    private void AskExport(string kind, string filter)
+    {
+        if (_exportDialog is null)
+        {
+            return;
+        }
+        if (_list is null)
+        {
+            _status.Text = Localization.T("army.no_list");
+            return;
+        }
+        if (kind == "rosz" && _data is null)
+        {
+            _status.Text = Localization.T("army.no_data");
+            return;
+        }
+        _exportKind = kind;
+        _exportDialog.Filters = new[] { filter };
+        _exportDialog.CurrentFile = ListExport.SafeFileName(_list.Name) + (kind == "text" ? ".txt" : "." + kind);
+        _exportDialog.PopupCentered(new Vector2I(800, 560));
+    }
+
+    private async void Export(string file)
+    {
+        if (_list is null)
+        {
+            return;
+        }
+        var list = _list;
+        var data = _data;
+        var report = ArmyCheck.Check(list, data, id => _store.GetBuild(id));
+        var lines = ListExport.Lines(list, data, report, w => Localization.T("army.warn." + w.Code, w.Args.ToArray()));
+        var kind = _exportKind;
+        try
+        {
+            // the roster reads the live list: built here on the main thread, only written on a worker
+            var roster = kind == "rosz" && data is not null ? ListExport.Rosz(list, data, report) : null;
+            await Task.Run(() =>
+            {
+                switch (kind)
+                {
+                    case "pdf":
+                        System.IO.File.WriteAllBytes(file, ListExport.Pdf(list.Name, lines));
+                        break;
+                    case "rosz":
+                        System.IO.File.WriteAllBytes(file, roster!);
+                        break;
+                    default:
+                        System.IO.File.WriteAllText(file, ListExport.Text(list.Name, lines));
+                        break;
+                }
+            });
+            if (IsInstanceValid(this))
+            {
+                _status.Text = Localization.T("army.exported", System.IO.Path.GetFileName(file));
+            }
+        }
+        catch (Exception error)
+        {
+            if (IsInstanceValid(this))
+            {
+                _status.Text = Localization.T("status.warning", error.Message);
+            }
+        }
+    }
+
+    /// <summary>The paints the list's linked builds use that are not on the user's shelf.</summary>
+    private void ShowShopping()
+    {
+        if (_list is null || _shopping is null || _shoppingText is null)
+        {
+            return;
+        }
+        var catalog = _store.LoadPaintCatalog();
+        var schemes = _store.LoadSchemes();
+        var regions = new Dictionary<string, PartRegions?>(StringComparer.Ordinal); // each part decoded once
+        PartRegions? RegionsOf(string key) => regions.TryGetValue(key, out var known) ? known : regions[key] = _store.GetRegions(key);
+        var needed = new List<string>();
+        var builds = 0;
+        foreach (var buildId in _list.Units.Select(u => u.BuildId).Where(b => b is not null).Select(b => b!.Value).Distinct())
+        {
+            if (_store.GetBuild(buildId) is not { } build)
+            {
+                continue;
+            }
+            builds++;
+            var scheme = SchemeLibrary.ForBuild(build, schemes, id => _catalog().Models.FirstOrDefault(m => m.Id == id)?.Tags.Values ?? Enumerable.Empty<string>());
+            var guide = PaintGuide.ForKnown(build, scheme, RegionsOf, node => _catalog().FindPart(node.FilePath)?.Type ?? GrimPlanner.Core.Library.PartType.Other);
+            needed.AddRange(PaintGuide.PaintsUsed(guide));
+        }
+        var text = new System.Text.StringBuilder();
+        if (builds == 0)
+        {
+            text.AppendLine(Localization.T("collection.no_builds"));
+        }
+        else
+        {
+            var items = ShoppingList.For(needed, _store.OwnedPaints(), catalog);
+            if (items.Count == 0)
+            {
+                text.AppendLine(Localization.T("collection.nothing_to_buy"));
+            }
+            foreach (var brand in items.GroupBy(i => i.Paint?.Brand ?? "?"))
+            {
+                text.AppendLine($"[b]{brand.Key.Replace("[", "[lb]")}[/b]");
+                foreach (var item in brand)
+                {
+                    var name = item.Paint?.DisplayName ?? Localization.T("collection.unknown_paint", item.PaintId);
+                    text.AppendLine($"  [color={item.Paint?.Hex ?? "#808080"}]■[/color] {name.Replace("[", "[lb]")}");
+                }
+            }
+        }
+        _shoppingText.Text = text.ToString();
+        _shopping.PopupCentered();
     }
 
     /// <summary>Called when the library was scanned again: the model picker follows.</summary>
@@ -206,6 +375,29 @@ public partial class ArmyView : HSplitContainer
         _warnings = new ItemList { CustomMinimumSize = new Vector2(0, 110), SelectMode = ItemList.SelectModeEnum.Single };
         _warnings.AddThemeColorOverride("font_color", AppTheme.Accent);
         column.AddChild(_warnings);
+        var tools = new HBoxContainer();
+        if (_settings().ListExportEnabled)
+        {
+            tools.AddChild(SmallButton("army.export_text", () => AskExport("text", "*.txt ; Text")));
+            tools.AddChild(SmallButton("army.export_pdf", () => AskExport("pdf", "*.pdf ; PDF")));
+            tools.AddChild(SmallButton("army.export_roster", () => AskExport("rosz", "*.rosz ; BattleScribe roster")));
+        }
+        if (_settings().InventoryEnabled)
+        {
+            tools.AddChild(SmallButton("army.shopping", ShowShopping));
+            tools.AddChild(SmallButton("paint.my_paints", () => _inventory!.Open(_store, _store.LoadPaintCatalog())));
+        }
+        if (tools.GetChildCount() > 0)
+        {
+            column.AddChild(tools);
+        }
+        if (_settings().CollectionEnabled)
+        {
+            _progress = new Label();
+            column.AddChild(_progress);
+            _todo = new ItemList { CustomMinimumSize = new Vector2(0, 90), SelectMode = ItemList.SelectModeEnum.Single };
+            column.AddChild(_todo);
+        }
         _status = new Label();
         _status.AddThemeColorOverride("font_color", AppTheme.Muted);
         column.AddChild(_status);
@@ -254,6 +446,25 @@ public partial class ArmyView : HSplitContainer
                 Changed();
             }
         };
+        if (_settings().CollectionEnabled)
+        {
+            _unitStatus = new OptionButton();
+            _unitStatus.AddItem(Localization.T("collection.follow"), 0);
+            foreach (var status in Enum.GetValues<CollectionStatus>())
+            {
+                _unitStatus.AddItem(Localization.T("collection." + status), (int)status + 1);
+            }
+            _unitStatus.ItemSelected += index =>
+            {
+                if (_unit is not null && !_filling)
+                {
+                    var id = _unitStatus.GetItemId((int)index);
+                    _unit.Status = id == 0 ? null : (CollectionStatus)(id - 1);
+                    Changed();
+                }
+            };
+            _unitBox.AddChild(Row("collection.status", _unitStatus));
+        }
         _unitBox.AddChild(Row("army.notes", _notes = new LineEdit()));
         _notes.TextChanged += text =>
         {
@@ -494,6 +705,7 @@ public partial class ArmyView : HSplitContainer
             if (_list is null)
             {
                 _total.Text = string.Empty;
+                ShowProgress(); // clears what the last list showed
                 return;
             }
             var report = ArmyCheck.Check(_list, _data, id => _store.GetBuild(id));
@@ -525,6 +737,7 @@ public partial class ArmyView : HSplitContainer
             {
                 _warnings.AddItem(Localization.T("army.warn." + warning.Code, warning.Args.ToArray()));
             }
+            ShowProgress();
         }
         finally
         {
@@ -677,6 +890,7 @@ public partial class ArmyView : HSplitContainer
             }
             _build.Select(_unit.BuildId is { } buildId ? Math.Max(0, _builds.FindIndex(b => b.Id == buildId) + 1) : 0);
             _notes.Text = _unit.Notes ?? string.Empty;
+            _unitStatus?.Select(_unitStatus.GetItemIndex(_unit.Status is { } status ? (int)status + 1 : 0));
         }
         finally
         {
@@ -726,6 +940,7 @@ public partial class ArmyView : HSplitContainer
         Changed();
     }
 
+    /// <summary>A copy of the unit: another squad of the same kind, so its collection status starts over.</summary>
     private void DuplicateUnit()
     {
         if (_list is null || _unit is null || _list.Units.Count >= ArmyList.MaxUnits)

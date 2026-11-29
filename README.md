@@ -7,7 +7,7 @@ virtually in chapter colours and plan armies with points.
 
 GrimPlanner never changes, moves or deletes your model files. It only reads them.
 
-**Status:** early development, version 0.4 (library, search, 3D preview, assembly, painting, army planning). See the [roadmap](docs/roadmap.md).
+**Status:** early development, version 0.5 (library, search, 3D preview, assembly, painting, army planning, collection and extras). See the [roadmap](docs/roadmap.md).
 
 ## What it does today
 
@@ -37,6 +37,9 @@ GrimPlanner never changes, moves or deletes your model files. It only reads them
   wargear; warnings, never blocks, for the points limit, unit sizes, how often a unit is taken, and a linked
   build whose weapons don't match the chosen wargear. Library models (named characters too) can stand for a
   datasheet.
+- Extras, each with its own switch: collection status per model and unit (planned, printed, built,
+  painted) and what an army still needs; the paints on your shelf and shopping lists from painting guides;
+  pictures of builds; army lists as text, PDF or BattleScribe roster.
 - English and Hungarian interface.
 - Windows, Linux and macOS.
 

@@ -38,6 +38,17 @@ public sealed class PartRegions
     public required ushort[] VertexRegion { get; init; }
     public required List<PaintRegion> Regions { get; init; }
 
+    /// <summary>
+    /// Stand-in regions for a part that was never split: one region with the given role. Enough for
+    /// a painting guide or a shopping list; not for colouring a mesh (it has no vertices).
+    /// </summary>
+    public static PartRegions Single(RegionRole role) => new()
+    {
+        VertexCount = 0,
+        VertexRegion = Array.Empty<ushort>(),
+        Regions = new List<PaintRegion> { new(role, 1, Vector3.Zero, Vector3.UnitZ) },
+    };
+
     /// <summary>True when the regions were made for a working mesh with this many vertices.</summary>
     public bool Fits(int vertexCount) => VertexCount == vertexCount && VertexRegion.Length == vertexCount;
 

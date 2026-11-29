@@ -70,10 +70,19 @@ about the rest of the roster are not evaluated. Neither are detachments, enhance
 detachment, leader attachments and limits that change with other choices. Wargear is chosen per unit, not per model. The loadout check compares weapon
 words in part names with the wargear names, so it is a hint.
 
-## v0.5: Extras (each optional)
+## v0.5: Extras (done, each optional)
 
-- Collection status per model and unit: planned → printed → built → painted, and what an army list is
-  still missing.
-- Paint inventory and shopping list from the painting guide.
-- Renders of painted units.
-- Army list export (text, PDF, New Recruit / BattleScribe formats).
+- Collection status per model (in the library's details) and per unit of an army list (or following its
+  library model): planned → printed → built → painted, with what each unit still needs.
+- Paint inventory ("My paints"); the painting guide marks paints you have and lists what to buy; an army's
+  shopping list covers the builds linked to its units.
+- Pictures of builds: the builder's view saved 2048 pixels wide, painted in paint mode.
+- Army list export as text, PDF (written by the app itself, no PDF library) and BattleScribe roster
+  (`.rosz`).
+- Each extra has its own switch in Settings.
+
+Known limits: the roster carries the data's entry ids, unit sizes and chosen wargear, but it has not been
+tried in BattleScribe or New Recruit yet; tools that evaluate all of the data's rules may ask for more. The
+PDF uses the standard Helvetica font, so letters outside Latin-1 (ő, ű) are printed as their closest
+Latin-1 letter. An army's shopping list uses the builds' saved regions; parts never opened in paint mode
+count with their main role only.

@@ -20,6 +20,24 @@ public static class CatalogueResolver
     /// <summary>Largest unit size priced one by one (real units stay far below).</summary>
     private const int MaxPricedModels = 200;
     private const int MaxConditionDepth = 16;
+    /// <summary>Conditions, modifiers and repeats one catalogue may make us evaluate; real armies need under 200,000.</summary>
+    private const int MaxConditionChecks = 5_000_000;
+    /// <summary>Unit sizes beyond this are a crafted file, not a squad.</summary>
+    private const int MaxModelsInUnit = 10_000;
+
+    /// <summary>Work left for one resolve; a catalogue that needs more is refused instead of hanging the app.</summary>
+    private sealed class Budget
+    {
+        private int _left = MaxConditionChecks;
+
+        public void Spend()
+        {
+            if (--_left < 0)
+            {
+                throw new FormatException("the catalogue is too complex to read");
+            }
+        }
+    }
 
     public static ArmyData Resolve(IReadOnlyList<GameDataFile> files, string catalogueId)
     {
@@ -66,6 +84,7 @@ public static class CatalogueResolver
             .FirstOrDefault(v => v > 0);
 
         var primary = PrimaryCatalogues(loaded, catalogue.Id);
+        var budget = new Budget();
         var datasheets = new List<Datasheet>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (link, entry) in RootEntries(loaded, catalogue.Id, index))
@@ -75,10 +94,18 @@ public static class CatalogueResolver
             {
                 continue;
             }
-            datasheets.Add(Sheet(link, entry, index, pointsId, primary));
+            datasheets.Add(Sheet(link, entry, index, pointsId, primary, budget));
         }
+        var force = Children(systemRoot, "forceEntries", "forceEntry").FirstOrDefault();
         return new ArmyData(system.Id, system.Name, catalogue.Id, catalogue.Name, limit > 0 ? limit : 2000,
-            datasheets.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList());
+            datasheets.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList())
+        {
+            PointsTypeId = pointsId ?? "pts",
+            ForceEntryId = force is null ? string.Empty : Attr(force, "id") ?? string.Empty,
+            ForceName = force is null ? "Army" : Attr(force, "name") ?? "Army",
+            SystemRevision = system.Revision,
+            CatalogueRevision = catalogue.Revision,
+        };
     }
 
     /// <summary>All ids of entries, groups, profiles and rules, first file wins.</summary>
@@ -172,7 +199,7 @@ public static class CatalogueResolver
         }
     }
 
-    private static Datasheet Sheet(XElement? link, XElement entry, Index index, string? pointsId, IReadOnlySet<string> primary)
+    private static Datasheet Sheet(XElement? link, XElement entry, Index index, string? pointsId, IReadOnlySet<string> primary, Budget budget)
     {
         var id = Attr(entry, "id")!;
         var kind = Attr(entry, "type") ?? "unit";
@@ -187,7 +214,7 @@ public static class CatalogueResolver
         {
             categoryIds.Add(linkId);
         }
-        var walk = new Walk(index, pointsId, categoryIds);
+        var walk = new Walk(index, pointsId, categoryIds, budget);
         walk.Visit(entry, Attr(entry, "name") ?? id, 0, link ?? entry);
 
         var models = walk.Models;
@@ -200,9 +227,11 @@ public static class CatalogueResolver
             min = Math.Max(min, group.Min);
             max = Math.Min(max, Math.Max(group.Max, min));
         }
-        max = Math.Max(max, min);
-        var prices = Enumerable.Range(min, Math.Min(max, min + MaxPricedModels) - min + 1)
-            .Select(n => (Models: n, Points: PriceAt(link, entry, pointsId, n, primary)))
+        // sizes from the file are capped: a crafted "10 to a billion models" must not become a billion entries
+        min = Math.Clamp(min, 1, MaxModelsInUnit);
+        max = Math.Clamp(max, min, min + MaxPricedModels);
+        var prices = Enumerable.Range(min, max - min + 1)
+            .Select(n => (Models: n, Points: PriceAt(link, entry, pointsId, n, primary, budget)))
             .ToList();
         var steps = new List<(int, int)>();
         for (var i = 1; i < prices.Count; i++)
@@ -249,7 +278,7 @@ public static class CatalogueResolver
     /// increment, decrement; repeats per so many models). A condition counts when it is about the
     /// unit's number of models or about the army's catalogue; any other condition is treated as not met.
     /// </summary>
-    private static int PriceAt(XElement? link, XElement entry, string? pointsId, int models, IReadOnlySet<string> primary)
+    private static int PriceAt(XElement? link, XElement entry, string? pointsId, int models, IReadOnlySet<string> primary, Budget budget)
     {
         var price = Cost(link, pointsId) ?? Cost(entry, pointsId) ?? 0;
         if (pointsId is null)
@@ -264,12 +293,13 @@ public static class CatalogueResolver
             }
             foreach (var modifier in Children(holder, "modifiers", "modifier"))
             {
-                if (Attr(modifier, "field") != pointsId || !CostConditions(modifier, "and", models, primary, 0))
+                budget.Spend();
+                if (Attr(modifier, "field") != pointsId || !CostConditions(modifier, "and", models, primary, 0, budget))
                 {
                     continue;
                 }
                 var value = Int(Attr(modifier, "value"));
-                var times = Repeats(modifier, models);
+                var times = Repeats(modifier, models, budget);
                 if (times is null)
                 {
                     continue;
@@ -287,7 +317,7 @@ public static class CatalogueResolver
     }
 
     /// <summary>How often a modifier applies: once, or per so many models; null when it repeats on something else.</summary>
-    private static int? Repeats(XElement modifier, int models)
+    private static int? Repeats(XElement modifier, int models, Budget budget)
     {
         var repeats = Children(modifier, "repeats", "repeat").ToList();
         if (repeats.Count == 0)
@@ -297,6 +327,7 @@ public static class CatalogueResolver
         var total = 0;
         foreach (var repeat in repeats)
         {
+            budget.Spend();
             if (Attr(repeat, "field") != "selections" || Attr(repeat, "childId") != "model")
             {
                 return null;
@@ -308,7 +339,7 @@ public static class CatalogueResolver
         return total;
     }
 
-    private static bool CostConditions(XElement holder, string combine, int models, IReadOnlySet<string> primary, int depth)
+    private static bool CostConditions(XElement holder, string combine, int models, IReadOnlySet<string> primary, int depth, Budget budget)
     {
         if (depth > MaxConditionDepth)
         {
@@ -317,11 +348,12 @@ public static class CatalogueResolver
         var results = new List<bool>();
         foreach (var condition in Children(holder, "conditions", "condition"))
         {
+            budget.Spend();
             results.Add(CostCondition(condition, models, primary));
         }
         foreach (var group in Children(holder, "conditionGroups", "conditionGroup"))
         {
-            results.Add(CostConditions(group, Attr(group, "type") ?? "and", models, primary, depth + 1));
+            results.Add(CostConditions(group, Attr(group, "type") ?? "and", models, primary, depth + 1, budget));
         }
         if (results.Count == 0)
         {
@@ -370,8 +402,11 @@ public static class CatalogueResolver
         private int _visits;
         private readonly HashSet<string> _categories;
 
-        public Walk(Index index, string? pointsId, HashSet<string> categories)
+        private readonly Budget _budget;
+
+        public Walk(Index index, string? pointsId, HashSet<string> categories, Budget budget)
         {
+            _budget = budget;
             _index = index;
             _pointsId = pointsId;
             _categories = categories;
@@ -392,6 +427,7 @@ public static class CatalogueResolver
                 }
                 foreach (var modifier in Children(element, "modifiers", "modifier"))
                 {
+                    _budget.Spend();
                     if (Attr(modifier, "field") == "hidden" && Attr(modifier, "type") == "set" && Attr(modifier, "value") == "true"
                         && Evaluate(modifier, "and", 0) == true)
                     {
@@ -454,7 +490,7 @@ public static class CatalogueResolver
                 if (childType == "model")
                 {
                     var (min, max) = MinMax(child.Link, child.Entry);
-                    Models.Add(new ModelLine(Attr(child.Entry, "name") ?? "?", min, Math.Max(max, min)));
+                    Models.Add(new ModelLine(Attr(child.Entry, "name") ?? "?", min, Math.Max(max, min), EntryPath(child.Link, child.Entry)));
                 }
                 else if (childType == "upgrade" && type is "unit" or "model")
                 {
@@ -489,7 +525,7 @@ public static class CatalogueResolver
                     else if (Attr(option.Entry, "type") == "model")
                     {
                         var (min, max) = MinMax(option.Link, option.Entry);
-                        Models.Add(new ModelLine(Attr(option.Entry, "name") ?? "?", min, Math.Max(max, min)));
+                        Models.Add(new ModelLine(Attr(option.Entry, "name") ?? "?", min, Math.Max(max, min), EntryPath(option.Link, option.Entry)));
                         groupModels++;
                     }
                     Visit(option.Entry, modelOwner, depth + 1, option.Link ?? option.Entry);
@@ -502,7 +538,8 @@ public static class CatalogueResolver
                 {
                     var (min, max) = MinMax(group.Link, group.Group);
                     var defaultId = Attr(group.Group, "defaultSelectionEntryId");
-                    Groups.Add(new WargearGroup(Attr(group.Link ?? group.Group, "id") ?? "?", Attr(group.Group, "name") ?? "?", modelOwner, min, Math.Max(max, min), defaultId, options));
+                    Groups.Add(new WargearGroup(Attr(group.Link ?? group.Group, "id") ?? "?", Attr(group.Group, "name") ?? "?", modelOwner, min, Math.Max(max, min), defaultId, options,
+                        EntryPath(group.Link, group.Group)));
                 }
                 // groups inside groups (rare): walked for their models and wargear too
                 foreach (var inner in ChildGroups(group.Group))
@@ -525,6 +562,7 @@ public static class CatalogueResolver
             var results = new List<bool>();
             foreach (var condition in Children(holder, "conditions", "condition"))
             {
+                _budget.Spend();
                 var type = Attr(condition, "type");
                 if (type is not ("instanceOf" or "notInstanceOf"))
                 {
@@ -549,7 +587,8 @@ public static class CatalogueResolver
         }
 
         private WargearOption Option(XElement? link, XElement entry) =>
-            new(Attr(link ?? entry, "id") ?? "?", Attr(link ?? entry, "name") ?? Attr(entry, "name") ?? "?", Cost(link, _pointsId) ?? Cost(entry, _pointsId) ?? 0);
+            new(Attr(link ?? entry, "id") ?? "?", Attr(link ?? entry, "name") ?? Attr(entry, "name") ?? "?", Cost(link, _pointsId) ?? Cost(entry, _pointsId) ?? 0,
+                EntryPath(link, entry));
 
         private void ReadProfiles(XElement entry, bool weaponsOnly)
         {
@@ -621,6 +660,13 @@ public static class CatalogueResolver
                 }
             }
         }
+    }
+
+    /// <summary>A selection's data id as rosters write it: "link::entry" when reached through a link, else the entry's id.</summary>
+    private static string EntryPath(XElement? link, XElement entry)
+    {
+        var id = Attr(entry, "id") ?? string.Empty;
+        return link is not null && Attr(link, "id") is { } linkId && linkId != id ? $"{linkId}::{id}" : id;
     }
 
     private static bool HasBounds(XElement? link, XElement entry) =>

@@ -72,6 +72,12 @@ public static class SchemeLibrary
     /// <summary>Built-in schemes, "default" first; every one has a recipe for every role.</summary>
     public static IReadOnlyList<ChapterScheme> BuiltIn => Bundled.Value;
 
+    /// <summary>A build's scheme: the one it was given, else the one for its library model's tags.</summary>
+    public static ChapterScheme ForBuild(Kitbash.Build build, IReadOnlyList<ChapterScheme> schemes, Func<string, IEnumerable<string?>> tagsOfModel) =>
+        build.SchemeId is { } id && schemes.FirstOrDefault(s => s.Id == id) is { } chosen
+            ? chosen
+            : ForTags(schemes, build.ModelId is { } modelId ? tagsOfModel(modelId) : Enumerable.Empty<string?>());
+
     /// <summary>The scheme for a model with these tags (chapter, faction, ...), or the default one.</summary>
     public static ChapterScheme ForTags(IEnumerable<ChapterScheme> schemes, IEnumerable<string?> tagValues)
     {

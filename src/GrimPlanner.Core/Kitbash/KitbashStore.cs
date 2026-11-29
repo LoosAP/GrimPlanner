@@ -1,5 +1,6 @@
 using System.Globalization;
 using GrimPlanner.Core.Army;
+using GrimPlanner.Core.Collection;
 using GrimPlanner.Core.Painting;
 using Microsoft.Data.Sqlite;
 
@@ -18,7 +19,7 @@ public sealed record BuildSummary(Guid Id, string Name, string? ModelId, bool Is
 /// </summary>
 public sealed class KitbashStore : IDisposable
 {
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
     private readonly SqliteConnection _connection;
     private readonly object _lock = new();
 
@@ -88,6 +89,13 @@ public sealed class KitbashStore : IDisposable
                 modified     TEXT NOT NULL,
                 PRIMARY KEY (model_id, catalogue_id));
             CREATE INDEX IF NOT EXISTS model_datasheets_by_sheet ON model_datasheets(catalogue_id, datasheet_id);
+            CREATE TABLE IF NOT EXISTS collection_status (
+                model_id TEXT PRIMARY KEY,
+                status   TEXT NOT NULL,
+                modified TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS owned_paints (
+                paint_id TEXT PRIMARY KEY,
+                modified TEXT NOT NULL);
             """);
         Execute($"PRAGMA user_version = {SchemaVersion};");
     }
@@ -237,6 +245,12 @@ public sealed class KitbashStore : IDisposable
 
     public bool DeleteScheme(string id) => Delete("paint_schemes", id);
 
+    /// <summary>The bundled paints plus the user's own.</summary>
+    public PaintCatalog LoadPaintCatalog() => PaintCatalog.WithBuiltIn(ListPaints());
+
+    /// <summary>The built-in schemes plus the user's own.</summary>
+    public IReadOnlyList<ChapterScheme> LoadSchemes() => SchemeLibrary.BuiltIn.Concat(ListSchemes()).ToList();
+
     /// <summary>Paints the user added to the catalogue.</summary>
     public IReadOnlyList<Paint> ListPaints() => ReadAll<Paint>("SELECT body FROM custom_paints ORDER BY id;", p =>
     {
@@ -305,6 +319,10 @@ public sealed class KitbashStore : IDisposable
                     }
                     unit.Wargear ??= new Dictionary<string, string>();
                     unit.Name ??= string.Empty;
+                    if (unit.Status is { } status && !Enum.IsDefined(status))
+                    {
+                        unit.Status = null; // a number the app doesn't know
+                    }
                     list.Units.Add(unit);
                 }
                 return list;
@@ -342,6 +360,67 @@ public sealed class KitbashStore : IDisposable
         {
             using var command = Command("DELETE FROM army_lists WHERE id = $id;", ("$id", id.ToString()));
             return command.ExecuteNonQuery() > 0;
+        }
+    }
+
+    /// <summary>Sets a library model's collection status; null removes it.</summary>
+    public void SetModelStatus(string modelId, CollectionStatus? status)
+    {
+        lock (_lock)
+        {
+            using var command = status is { } value
+                ? Command("""
+                    INSERT INTO collection_status(model_id, status, modified) VALUES ($model, $status, $at)
+                    ON CONFLICT(model_id) DO UPDATE SET status = excluded.status, modified = excluded.modified;
+                    """, ("$model", modelId), ("$status", value.ToString()), ("$at", Now()))
+                : Command("DELETE FROM collection_status WHERE model_id = $model;", ("$model", modelId));
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>Every model with a collection status; unknown values in the table are skipped.</summary>
+    public IReadOnlyDictionary<string, CollectionStatus> ModelStatuses()
+    {
+        lock (_lock)
+        {
+            using var command = Command("SELECT model_id, status FROM collection_status;");
+            using var reader = command.ExecuteReader();
+            var statuses = new Dictionary<string, CollectionStatus>(StringComparer.Ordinal);
+            while (reader.Read())
+            {
+                if (Enum.TryParse<CollectionStatus>(reader.GetString(1), out var status) && Enum.IsDefined(status))
+                {
+                    statuses[reader.GetString(0)] = status;
+                }
+            }
+            return statuses;
+        }
+    }
+
+    /// <summary>Paint ids the user has on the shelf.</summary>
+    public IReadOnlySet<string> OwnedPaints()
+    {
+        lock (_lock)
+        {
+            using var command = Command("SELECT paint_id FROM owned_paints;");
+            using var reader = command.ExecuteReader();
+            var owned = new HashSet<string>(StringComparer.Ordinal);
+            while (reader.Read())
+            {
+                owned.Add(reader.GetString(0));
+            }
+            return owned;
+        }
+    }
+
+    public void SetOwned(string paintId, bool owned)
+    {
+        lock (_lock)
+        {
+            using var command = owned
+                ? Command("INSERT INTO owned_paints(paint_id, modified) VALUES ($id, $at) ON CONFLICT(paint_id) DO NOTHING;", ("$id", paintId), ("$at", Now()))
+                : Command("DELETE FROM owned_paints WHERE paint_id = $id;", ("$id", paintId));
+            command.ExecuteNonQuery();
         }
     }
 

@@ -1,4 +1,5 @@
 using GrimPlanner.App.Services;
+using GrimPlanner.Core.Collection;
 using GrimPlanner.Core.Library;
 using Godot;
 
@@ -12,6 +13,8 @@ public partial class DetailsPanel : VBoxContainer
     private Label _size = null!;
     private Button _showInFolder = null!;
     private Button _build = null!;
+    private OptionButton _statusPicker = null!;
+    private bool _fillingStatus;
     private Label _partsHeading = null!;
     private ItemList _parts = null!;
     private OptionButton _versions = null!;
@@ -26,6 +29,12 @@ public partial class DetailsPanel : VBoxContainer
 
     /// <summary>Whether the builder is switched on (the Build button is hidden otherwise).</summary>
     public Func<bool> CanBuild { get; set; } = () => false;
+
+    /// <summary>A model's collection status; null hides the status picker (collection switched off).</summary>
+    public Func<string, CollectionStatus?>? StatusOf { get; set; }
+
+    /// <summary>The user set a model's collection status (null = not tracked).</summary>
+    public event Action<ModelEntry, CollectionStatus?>? StatusChanged;
 
     public override void _Ready()
     {
@@ -48,9 +57,24 @@ public partial class DetailsPanel : VBoxContainer
                 BuildRequested?.Invoke(_model);
             }
         };
+        _statusPicker = new OptionButton { TooltipText = Localization.T("collection.status") };
+        _statusPicker.AddItem(Localization.T("collection.none"), 0);
+        foreach (var status in Enum.GetValues<CollectionStatus>())
+        {
+            _statusPicker.AddItem(Localization.T("collection." + status), (int)status + 1);
+        }
+        _statusPicker.ItemSelected += index =>
+        {
+            if (_model is not null && !_fillingStatus)
+            {
+                var id = _statusPicker.GetItemId((int)index);
+                StatusChanged?.Invoke(_model, id == 0 ? null : (CollectionStatus)(id - 1));
+            }
+        };
         var actions = new HBoxContainer();
         actions.AddChild(_showInFolder);
         actions.AddChild(_build);
+        actions.AddChild(_statusPicker);
 
         _partsHeading = new Label();
         _parts = new ItemList { CustomMinimumSize = new Vector2(0, 150), SizeFlagsVertical = SizeFlags.ExpandFill, SelectMode = ItemList.SelectModeEnum.Single };
@@ -79,6 +103,7 @@ public partial class DetailsPanel : VBoxContainer
         _versions.Clear();
         _showInFolder.Disabled = true;
         _build.Visible = false;
+        _statusPicker.Visible = false;
         _versions.Disabled = true;
         FileChosen?.Invoke(null);
     }
@@ -98,6 +123,13 @@ public partial class DetailsPanel : VBoxContainer
                      + (model.Attachments.Count > 0 ? "\n" + Localization.T("details.attachments", model.Attachments.Count) : string.Empty);
         _showInFolder.Disabled = false;
         _build.Visible = CanBuild() && model.Parts.Any(p => VariantGrouper.IsPreviewable(p.PreferredFile.Path));
+        _statusPicker.Visible = StatusOf is not null;
+        if (StatusOf is not null)
+        {
+            _fillingStatus = true;
+            _statusPicker.Select(_statusPicker.GetItemIndex(StatusOf(model.Id) is { } status ? (int)status + 1 : 0));
+            _fillingStatus = false;
+        }
         _partsHeading.Text = Localization.T("details.parts", model.Parts.Count);
         _parts.Clear();
         foreach (var part in model.Parts)

@@ -46,6 +46,14 @@ public sealed class TranslationFileTests
         {
             Assert.True(english.ContainsKey("role." + role), $"missing role.{role}");
         }
+        foreach (var status in Enum.GetNames<Collection.CollectionStatus>())
+        {
+            Assert.True(english.ContainsKey("collection." + status), $"missing collection.{status}");
+        }
+        foreach (var next in new[] { "model", "print", "build", "paint" })
+        {
+            Assert.True(english.ContainsKey("collection.next." + next), $"missing collection.next.{next}");
+        }
     }
 
     /// <summary>Every literal key the app looks up (Localization.T("...")) has a text.</summary>

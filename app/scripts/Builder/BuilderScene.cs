@@ -24,7 +24,9 @@ public partial class BuilderScene : StudioScene
     private StandardMaterial3D _selected = null!;
     private Guid? _selection;
     private readonly Dictionary<Guid, (ArrayMesh Mesh, ShaderMaterial Material)> _painted = new();
+    private readonly Dictionary<Guid, bool> _highlighted = new();
     private bool _paintMode;
+    private bool _hideHighlights;
 
     public TransformGizmo Gizmo { get; private set; } = null!;
 
@@ -47,6 +49,7 @@ public partial class BuilderScene : StudioScene
             _parts.Remove(gone);
             _assets.Remove(gone);
             _painted.Remove(gone);
+            _highlighted.Remove(gone);
         }
         foreach (var node in build.Nodes)
         {
@@ -171,7 +174,8 @@ public partial class BuilderScene : StudioScene
         }
         var material = _painted.TryGetValue(id, out var existing) ? existing.Material : PaintShader.Material();
         PaintShader.SetDecals(material, decals);
-        PaintShader.SetHighlight(material, highlight);
+        _highlighted[id] = highlight;
+        PaintShader.SetHighlight(material, highlight && !_hideHighlights);
         _painted[id] = (assets.Display.ToArrayMesh(colors, metal), material);
         if (_parts.TryGetValue(id, out var instance))
         {
@@ -194,7 +198,21 @@ public partial class BuilderScene : StudioScene
         instance.MaterialOverride = MaterialFor(id);
     }
 
-    private Material MaterialFor(Guid id) => id == _selection && !_paintMode ? _selected : _normal;
+    private Material MaterialFor(Guid id) => id == _selection && !_paintMode && !_hideHighlights ? _selected : _normal;
+
+    /// <summary>Hides the selection tint and the region highlight (for a picture), or shows them again.</summary>
+    public void HideHighlights(bool hide)
+    {
+        _hideHighlights = hide;
+        foreach (var (id, painted) in _painted)
+        {
+            PaintShader.SetHighlight(painted.Material, !hide && _highlighted.GetValueOrDefault(id));
+        }
+        foreach (var (id, instance) in _parts)
+        {
+            ShowMesh(id, instance);
+        }
+    }
 
     public void PlaceGizmo(Build build)
     {
@@ -310,6 +328,7 @@ public partial class BuilderScene : StudioScene
         _parts.Clear();
         _assets.Clear();
         _painted.Clear();
+        _highlighted.Clear();
         _selection = null;
         ShowSockets(new Build(), null, Array.Empty<Socket>());
         Gizmo.Visible = false;

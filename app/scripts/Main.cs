@@ -74,6 +74,8 @@ public partial class Main : Control
             var index = select >= 0 && select + 1 < userArgs.Length && int.TryParse(userArgs[select + 1], out var i) ? i : -1;
             var build = Array.IndexOf(userArgs, "--build-model");
             var buildModel = build >= 0 && build + 1 < userArgs.Length ? userArgs[build + 1] : null;
+            var render = Array.IndexOf(userArgs, "--render");
+            _renderTo = render >= 0 && render + 1 < userArgs.Length ? userArgs[render + 1] : null;
             var armyDemo = Array.IndexOf(userArgs, "--army-demo");
             _armyDemo = armyDemo >= 0 && armyDemo + 1 < userArgs.Length ? userArgs[armyDemo + 1] : null;
             var add = Array.IndexOf(userArgs, "--add-part");
@@ -90,10 +92,11 @@ public partial class Main : Control
 
     private bool ArmyAvailable => _settings.ArmyEnabled && _store is not null;
 
-    /// <summary>The database (builds, paint, army lists) is opened only while the builder or the army tab is on.</summary>
+    /// <summary>The database (builds, paint, army lists, collection) is opened only while a feature that needs it is on.</summary>
     private void OpenStoreIfNeeded()
     {
-        if (!(_settings.BuilderEnabled || _settings.ArmyEnabled) || _store is not null)
+        // the paint inventory lives in paint mode and the army tab, so it needs one of those, not the store on its own
+        if (!(_settings.BuilderEnabled || _settings.ArmyEnabled || _settings.CollectionEnabled) || _store is not null)
         {
             return;
         }
@@ -115,6 +118,7 @@ public partial class Main : Control
     /// saves the window as PNG and quits.
     /// </summary>
     private string? _armyDemo;
+    private string? _renderTo;
 
     private async void CaptureLater(string path, int milliseconds, int selectIndex, string? buildModel, string? addPart, bool paint)
     {
@@ -158,6 +162,11 @@ public partial class Main : Control
             }
         }
         await ToSignal(GetTree().CreateTimer(milliseconds / 1000.0), SceneTreeTimer.SignalName.Timeout);
+        if (_renderTo is not null && _builder is not null)
+        {
+            _builder.RenderTo(_renderTo);
+            await ToSignal(GetTree().CreateTimer(1.0), SceneTreeTimer.SignalName.Timeout);
+        }
         QueueRedraw(); // low-processor mode only draws when something changed
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GetViewport().GetTexture().GetImage().SavePng(path);
@@ -385,6 +394,16 @@ public partial class Main : Control
             _builder.StartFromModel(model);
         };
         _details.CanBuild = () => BuilderAvailable;
+        if (_settings.CollectionEnabled && _store is not null)
+        {
+            var store = _store;
+            _details.StatusOf = id => store.ModelStatuses().TryGetValue(id, out var status) ? status : null;
+            _details.StatusChanged += (model, status) =>
+            {
+                store.SetModelStatus(model.Id, status);
+                _army?.CollectionChanged();
+            };
+        }
         return outer;
     }
 
@@ -516,7 +535,7 @@ public partial class Main : Control
             shown = models.Count;
         }
         var summary = Localization.T("status.ready", _catalog.Models.Count, _catalog.Parts.Count) + "    " + Localization.T("status.results", shown);
-        if (_storeError is not null && (_settings.BuilderEnabled || _settings.ArmyEnabled))
+        if (_storeError is not null && (_settings.BuilderEnabled || _settings.ArmyEnabled || _settings.CollectionEnabled))
         {
             summary += "    " + Localization.T(_settings.BuilderEnabled ? "status.builder_off" : "status.store_off", _storeError);
         }
@@ -532,7 +551,9 @@ public partial class Main : Control
         var rootsChanged = !updated.LibraryRoots.SequenceEqual(_settings.LibraryRoots, StringComparer.OrdinalIgnoreCase);
         var languageChanged = updated.Language != _settings.Language;
         var builderChanged = updated.BuilderEnabled != _settings.BuilderEnabled || updated.PaintingEnabled != _settings.PaintingEnabled
-            || updated.ArmyEnabled != _settings.ArmyEnabled;
+            || updated.ArmyEnabled != _settings.ArmyEnabled || updated.CollectionEnabled != _settings.CollectionEnabled
+            || updated.InventoryEnabled != _settings.InventoryEnabled || updated.RendersEnabled != _settings.RendersEnabled
+            || updated.ListExportEnabled != _settings.ListExportEnabled;
         _settings = updated;
         SaveSettings();
         _partCache.DisplayLimit = PreviewBudget.TriangleLimit(_settings, RenderingServer.GetVideoAdapterName());

@@ -38,6 +38,14 @@ public sealed class AppSettings
     public bool ArmyEnabled { get; set; } = true;
     /// <summary>Where game data is downloaded from (a zip of .gst/.cat files); empty = the default source.</summary>
     public string GameDataUrl { get; set; } = string.Empty;
+    /// <summary>Collection status per model and unit, and what an army still needs.</summary>
+    public bool CollectionEnabled { get; set; } = true;
+    /// <summary>The paints on the user's shelf and shopping lists from painting guides.</summary>
+    public bool InventoryEnabled { get; set; } = true;
+    /// <summary>Saving a picture of a build from the builder.</summary>
+    public bool RendersEnabled { get; set; } = true;
+    /// <summary>Exporting army lists as text, PDF and BattleScribe rosters.</summary>
+    public bool ListExportEnabled { get; set; } = true;
     /// <summary>Printer plate size for 3MF export, in millimetres.</summary>
     public int PlateWidthMm { get; set; } = 256;
     public int PlateDepthMm { get; set; } = 256;

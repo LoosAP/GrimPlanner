@@ -1,3 +1,4 @@
+using GrimPlanner.Core.Collection;
 using GrimPlanner.Core.Kitbash;
 using GrimPlanner.Core.Library;
 using GrimPlanner.Core.Text;
@@ -20,6 +21,8 @@ public sealed class ListUnit
     /// <summary>A saved build that shows the unit's loadout.</summary>
     public Guid? BuildId { get; set; }
     public string? Notes { get; set; }
+    /// <summary>How far the unit's models are; null follows the linked library model.</summary>
+    public CollectionStatus? Status { get; set; }
 }
 
 /// <summary>An army list for one catalogue of a game system.</summary>

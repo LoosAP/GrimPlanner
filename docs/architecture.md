@@ -40,8 +40,11 @@ app/ (Godot)                                src/GrimPlanner.Core/
    ├─ ArmyView      lists, datasheets, unit  Painting/PaintGuide     what to paint how
    ├─ GameDataDialog download / import       Army/GameDataFiles      safe .gst/.cat(z) reading
    └─ GameDataService https download, folders Army/CatalogueResolver catalogue → datasheets
-                                             Army/ArmyList, ArmyCheck  lists, points, warnings
+  Painting/InventoryDialog  my paints        Army/ArmyList, ArmyCheck  lists, points, warnings
                                              Army/GameDataImport     zip/folder import with caps
+                                             Army/ListExport         text, PDF, BattleScribe roster
+                                             Collection/             status, progress, shopping list
+                                             Export/SimplePdf        text-only PDF writer
 ```
 
 ## Flows
@@ -133,16 +136,30 @@ imported from linked catalogues).
 the Space Marines catalogue it links to) resolves in about 0.2 s. `ArmyCheck` prices a list and produces
 warnings; lists and model-to-datasheet links are rows in `kitbash.db` (schema 3).
 
+**Extras.** Collection status is a row per library model (`collection_status`); a list unit can carry its
+own status, otherwise it follows its model. Owned paints are rows in `owned_paints` (schema 4). A shopping
+list is the painting guides' paints minus the owned ones; for parts without saved regions the guide uses a
+stand-in region with the part's main role (`PartRegions.Single`). `SimplePdf` writes A4 pages with the
+standard Helvetica fonts (WinAnsi text, wrapped lines, page numbers) and a correct cross-reference table.
+`ListExport.Roster` writes BattleScribe's roster XML: the force from the game system's force entry, a
+selection per unit (entry id, or "link::entry" when the catalogue offers it through a link) with model
+selections by their entry ids and counts, chosen wargear by entry id with the group as `entryGroupId`, and
+costs per selection in the "pts" cost type (the unit's own, the wargear's on its selection). A picture is the builder's viewport rendered once at 2048 pixels wide (at most 8192 tall, both scaled down
+together), without the gizmo, socket markers and highlights. The resolver also caps unit sizes from the data
+and the work one catalogue may cause: every condition, points or hidden modifier and repeat it evaluates.
+
 ## Testing
 
 - `tests/GrimPlanner.Core.Tests`: unit tests for all Core logic, with generated STL files.
 - `godot --headless --path app -- --smoke-test`: builds a temporary library, scans, searches, loads a mesh
   into Godot, starts and snaps a build, saves and reloads it through SQLite, exports a 3MF, paints the build
   from its chapter scheme (bundled paints and schemes, regions, the paint shader), imports a small game
-  system, prices and checks an army list and keeps it in SQLite, and checks both translations. CI runs it on all three operating systems and again with the exported Linux build.
+  system, prices and checks an army list and keeps it in SQLite, tracks collection status and paints,
+  exports the list as text, PDF and roster, and checks both translations. CI runs it on all three operating systems and again with the exported Linux build.
 - `godot --path app -- --capture shot.png 4000 --select 2`: starts the app on the configured library,
   selects a result, saves a screenshot and quits. With `--build-model "Name"` it opens that model in the
   builder, and `--add-part "Part"` then adds a part of the model; `--paint` opens paint mode and
-  `--paint-demo` then clicks a region, fills one, brushes a stroke and places a decal; `--army-demo
-  "Ultramarines"` opens the army tab with a small list for that catalogue. A developer aid for checking the
+  `--paint-demo` then clicks a region, fills one, brushes a stroke and places a decal; `--render
+  picture.png` saves a picture of the build; `--army-demo "Ultramarines"` opens the army tab with a small
+  list for that catalogue. A developer aid for checking the
   UI without clicking.

@@ -56,6 +56,7 @@ public partial class BuilderView : HSplitContainer
     private FileDialog _unitSaveDialog = null!;
     private FileDialog _unitOpenDialog = null!;
     private Control _assembly = null!;
+    private FileDialog? _renderDialog;
     private PaintPanel? _paint;
     private OptionButton? _mode;
     private bool _painting;
@@ -94,7 +95,7 @@ public partial class BuilderView : HSplitContainer
         if (_settings().PaintingEnabled)
         {
             _paint = new PaintPanel { SizeFlagsVertical = SizeFlags.ExpandFill };
-            _paint.Setup(_store, _cache, _scene, _catalog, () => _build, () => _selected, SetStatusText);
+            _paint.Setup(_store, _cache, _scene, _catalog, () => _build, () => _selected, SetStatusText, _settings().InventoryEnabled);
             var paintBox = Wrap(_paint);
             paintBox.SizeFlagsVertical = SizeFlags.ExpandFill;
             paintBox.Visible = false;
@@ -176,6 +177,10 @@ public partial class BuilderView : HSplitContainer
         bar.AddChild(SmallButton("builder.export_3mf", () => _exportDialog.PopupCentered(new Vector2I(800, 560))));
         bar.AddChild(SmallButton("builder.export_unit", () => _unitSaveDialog.PopupCentered(new Vector2I(800, 560))));
         bar.AddChild(SmallButton("builder.import_unit", () => _unitOpenDialog.PopupCentered(new Vector2I(800, 560))));
+        if (_settings().RendersEnabled)
+        {
+            bar.AddChild(SmallButton("builder.render", () => _renderDialog!.PopupCentered(new Vector2I(800, 560))));
+        }
         column.AddChild(bar);
 
         _viewport = new SubViewportContainer { Stretch = true, SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Stop };
@@ -191,6 +196,10 @@ public partial class BuilderView : HSplitContainer
         column.AddChild(_status);
 
         _exportDialog = SaveDialog("*.3mf ; 3MF", file => ExportThreeMf(file));
+        if (_settings().RendersEnabled)
+        {
+            _renderDialog = SaveDialog("*.png ; PNG", file => Render(file));
+        }
         _unitSaveDialog = SaveDialog("*.grimunit ; GrimPlanner unit", file => ExportUnit(file));
         _unitOpenDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Filters = new[] { "*.grimunit ; GrimPlanner unit" } };
         _unitOpenDialog.FileSelected += file => ImportUnit(file);
@@ -1166,6 +1175,60 @@ public partial class BuilderView : HSplitContainer
         }
     }
 
+    /// <summary>
+    /// Saves the 3D view as a picture, 2048 pixels wide, as it looks now (painted in paint mode):
+    /// the view is rendered once at that size and then given back its own size.
+    /// </summary>
+    private async void Render(string file)
+    {
+        if (_build is null || _viewport.GetChildOrNull<SubViewport>(0) is not { } view)
+        {
+            return;
+        }
+        var size = view.Size;
+        _scene.ShowSockets(_build, null, Array.Empty<Socket>());
+        _scene.Gizmo.Visible = false;
+        _scene.HideHighlights(true); // the picture shows the model, not what is selected
+        _viewport.Stretch = false;
+        // 2048 wide, never taller than 8192 (textures stop at 16384 and the view renders with 4x MSAA)
+        var height = 2048f * size.Y / Math.Max(size.X, 1);
+        var scale = Math.Min(1f, 8192f / Math.Max(height, 1f));
+        view.Size = new Vector2I(Math.Max(1, (int)(2048 * scale)), Math.Max(1, (int)(height * scale)));
+        view.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+        try
+        {
+            for (var frame = 0; frame < 2; frame++)
+            {
+                QueueRedraw(); // low-processor mode only draws when something changed
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            }
+            if (!IsInstanceValid(this))
+            {
+                return;
+            }
+            var error = view.GetTexture().GetImage().SavePng(file);
+            SetStatusText(error == Error.Ok ? Localization.T("builder.rendered", System.IO.Path.GetFileName(file)) : Localization.T("status.warning", error.ToString()));
+        }
+        finally
+        {
+            if (IsInstanceValid(this))
+            {
+                view.RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible;
+                view.Size = size;
+                _viewport.Stretch = true;
+                _scene.HideHighlights(false);
+                ShowSockets();
+                if (_build is not null)
+                {
+                    _scene.PlaceGizmo(_build);
+                }
+            }
+        }
+    }
+
+    /// <summary>Developer aid (--render): saves a picture of the open build.</summary>
+    public void RenderTo(string file) => Render(file);
+
     /// <summary>Paint tools take clicks on the selected part; clicks elsewhere select or orbit as usual.</summary>
     private bool HandlePaintInput(InputEvent @event)
     {
@@ -1205,8 +1268,7 @@ public partial class BuilderView : HSplitContainer
         ShowSelection();
     }
 
-    private PartEntry? FindPart(string path) =>
-        _catalog().Parts.FirstOrDefault(p => p.Files.Any(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase)));
+    private PartEntry? FindPart(string path) => _catalog().FindPart(path);
 
     private void SetStatus(string key) => SetStatusText(Localization.T(key));
 

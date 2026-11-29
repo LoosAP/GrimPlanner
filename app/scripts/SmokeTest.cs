@@ -3,6 +3,7 @@ using GrimPlanner.App.Builder;
 using GrimPlanner.App.Services;
 using GrimPlanner.App.Viewer;
 using GrimPlanner.Core.Army;
+using GrimPlanner.Core.Collection;
 using GrimPlanner.Core.Kitbash;
 using GrimPlanner.Core.Library;
 using GrimPlanner.Core.Mesh;
@@ -17,8 +18,8 @@ namespace GrimPlanner.App;
 /// scans it, searches it, loads a mesh into a Godot ArrayMesh, starts a build, saves and reloads
 /// it through SQLite (proving the native library ships with the export), exports a 3MF, paints the
 /// build from a chapter scheme (bundled paint and scheme data, regions, the paint shader), imports a
-/// small game system, resolves an army, prices and checks a list and keeps it in SQLite, and checks
-/// the translations.
+/// small game system, resolves an army, prices and checks a list and keeps it in SQLite, tracks
+/// collection status and paints, exports the list as text, PDF and roster, and checks the translations.
 /// Run: godot --headless --path app -- --smoke-test   (exit code 0 = passed)
 /// </summary>
 public static class SmokeTest
@@ -96,6 +97,20 @@ public static class SmokeTest
                 Check(report.Points == 200 && report.Warnings.Count == 0, $"army points {report.Points}, {report.Warnings.Count} warnings");
                 store.SaveArmyList(list);
                 Check(store.GetArmyList(list.Id)?.Units.Single().Models == 10, "army list round trip");
+
+                // extras: collection status, paint inventory, list export
+                squad.ModelId = model.Id;
+                store.SetModelStatus(model.Id, CollectionStatus.Built);
+                var progress = ArmyProgress.For(list, id => store.ModelStatuses().TryGetValue(id, out var s) ? s : null);
+                Check(progress.Single().Next == "paint", "collection progress");
+                store.SetOwned("citadel/macragge-blue-base", true);
+                var toBuy = ShoppingList.For(new[] { "citadel/macragge-blue-base", "citadel/nuln-oil-shade" }, store.OwnedPaints(), paints);
+                Check(toBuy.Single().PaintId == "citadel/nuln-oil-shade", "shopping list");
+                var lines = ListExport.Lines(list, army, report);
+                var pdf = ListExport.Pdf(list.Name, lines);
+                var roster = System.Xml.Linq.XDocument.Parse(ListExport.Roster(list, army, report));
+                Check(System.Text.Encoding.ASCII.GetString(pdf, 0, 4) == "%PDF" && roster.Root?.Name.LocalName == "roster"
+                      && ListExport.Text(list.Name, lines).Contains("200 / "), "list export");
             }
             var plate = System.IO.Path.Combine(root, "plate.3mf");
             var layout = ThreeMfWriter.Write(plate, build.Nodes.Select(n => (n.Name, MeshFiles.Read(n.FilePath))).ToList());

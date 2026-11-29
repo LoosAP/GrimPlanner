@@ -103,6 +103,22 @@ The **Army** tab plans lists.
   often than allowed, a unit no longer in the data, and a linked build whose weapons differ from the chosen
   wargear (compared by weapon words in the part names, so treat it as a hint). Nothing is ever blocked.
 
+## Collection, paints, pictures, export
+
+- **Collection status:** in the library's details, the drop-down next to **Build** sets a model's status
+  (planned, printed, built, painted, or not tracked). In the army tab, a unit follows its library model (or
+  the model its linked build came from) or takes a status of its own; under the warnings, "Painted: x of y units" and a line per unit with what it
+  still needs (a library model, printing, building, painting).
+- **My paints:** in paint mode, **My paints…** lists the paints on your shelf; click a paint in the
+  catalogue to add it (the army tab has the same button). The painting guide marks paints you have with ✓ and
+  ends with **To buy**. In the army tab, **Shopping list** collects the paints of the builds linked to the
+  list's units that you don't have.
+- **Picture…** in the builder saves the 3D view as a PNG, 2048 pixels wide, as it looks (painted in paint
+  mode), without the gizmo, the socket markers and the selection highlight.
+- **Text… / PDF… / BattleScribe roster…** in the army tab save the open list. The roster (`.rosz`) carries
+  the data's ids (units, models, chosen wargear and its group) and each selection's own points, so other list
+  builders can read it; it has not been tried in BattleScribe or New Recruit yet.
+
 ## Settings
 
 | Setting | Effect |
@@ -115,10 +131,14 @@ The **Army** tab plans lists.
 | Builder | Switches the assembly feature on or off; off, its tab and buttons disappear. |
 | Painting | Switches paint mode in the builder on or off. |
 | Army planning | Switches the army tab on or off. |
+| Collection status | Model and unit status, and what an army still needs. |
+| Paint inventory | My paints, "To buy" in the painting guide, the army's shopping list. |
+| Pictures of builds | The builder's **Picture…** button. |
+| Army list export | The army tab's text, PDF and roster buttons. |
 | Printer plate width / depth | Plate size used by 3MF export. |
 
 Settings, the thumbnail cache, the builder database (`kitbash.db`: sockets, builds, region roles, your
-schemes and paints, army lists), imported decal images (`decals/`), game data (`gamedata/`) and an optional
+schemes and paints, army lists, collection status, your paints), imported decal images (`decals/`), game data (`gamedata/`) and an optional
 `layout.json` are kept in the app's data folder
 (`%APPDATA%\GrimPlanner` on Windows, `~/.local/share/GrimPlanner` on Linux,
 `~/Library/Application Support/GrimPlanner` on macOS).
