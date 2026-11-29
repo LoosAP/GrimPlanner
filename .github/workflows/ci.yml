@@ -22,8 +22,8 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
       - name: Test GrimPlanner.Core
@@ -47,8 +47,8 @@ jobs:
             archive: Godot_v4.7.2-stable_mono_macos.universal.zip
             binary: Godot_mono.app/Contents/MacOS/Godot
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
       - name: Download Godot
@@ -72,13 +72,13 @@ jobs:
     needs: smoke
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
       - name: Cache export templates
         id: templates
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.local/share/godot/export_templates/4.7.2.stable.mono
           key: godot-templates-mono-4.7.2
@@ -107,18 +107,31 @@ jobs:
           cp LICENSE.md THIRD_PARTY_NOTICES.md build/windows/
           cp LICENSE.md THIRD_PARTY_NOTICES.md build/linux/
           (cd build/macos && cp ../../LICENSE.md ../../THIRD_PARTY_NOTICES.md . && zip -q GrimPlanner.zip LICENSE.md THIRD_PARTY_NOTICES.md && rm LICENSE.md THIRD_PARTY_NOTICES.md)
+          # an export without the C# assembly "succeeds" with warnings; refuse it
+          test -n "$(find build/windows -name GrimPlanner.dll)" || { echo "Windows build has no GrimPlanner.dll"; exit 1; }
+          test -n "$(find build/linux -name GrimPlanner.dll)" || { echo "Linux build has no GrimPlanner.dll"; exit 1; }
+          unzip -l build/macos/GrimPlanner.zip > "$RUNNER_TEMP/macos-files.txt"
+          grep -q "GrimPlanner.dll" "$RUNNER_TEMP/macos-files.txt" || { echo "macOS build has no GrimPlanner.dll"; exit 1; }
+          # test-only assemblies must not ship
+          if find build/windows build/linux -iname 'xunit*' -o -iname 'testhost*' -o -iname 'Microsoft.TestPlatform*' | grep -q . \
+             || grep -qiE 'xunit|testhost|Microsoft.TestPlatform' "$RUNNER_TEMP/macos-files.txt"; then
+            echo "Test assemblies found in an export"; exit 1
+          fi
+          # the exported Linux build must pass the same smoke test as the editor
+          chmod +x build/linux/GrimPlanner.x86_64
+          build/linux/GrimPlanner.x86_64 --headless -- --smoke-test
           # artifacts drop the executable bit; a tarball keeps it
           tar -czf build/GrimPlanner-linux-x86_64.tar.gz -C build linux
-          ls -R build | head -50
-      - uses: actions/upload-artifact@v4
+          find build -maxdepth 2
+      - uses: actions/upload-artifact@v7
         with:
           name: GrimPlanner-windows
           path: build/windows
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: GrimPlanner-linux
           path: build/GrimPlanner-linux-x86_64.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: GrimPlanner-macos
           path: build/macos

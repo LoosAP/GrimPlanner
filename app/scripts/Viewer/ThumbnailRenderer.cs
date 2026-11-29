@@ -65,7 +65,7 @@ public partial class ThumbnailRenderer : Node
         var picture = !fromCache ? path : _cache.TryGet(path, Size, out var cached) ? cached : null;
         if (picture is not null)
         {
-            var image = await Task.Run(() => LoadImage(picture));
+            var image = await LoadImageAsync(picture, () => generation == _generation);
             if (generation != _generation || !IsInstanceValid(this))
             {
                 return;
@@ -140,13 +140,38 @@ public partial class ThumbnailRenderer : Node
         _scene.Show(null);
     }
 
-    /// <summary>Decodes and shrinks a picture; safe on a worker thread (no textures are made here).</summary>
-    private static Image? LoadImage(string path)
+    /// <summary>At most two pictures decode at the same time.</summary>
+    private static readonly SemaphoreSlim DecodeSlots = new(2);
+
+    /// <summary>
+    /// Decodes and shrinks a picture on a worker thread (no textures are made there). Pictures come
+    /// from downloaded folders, so the header is checked first: a small file claiming a huge size is
+    /// refused before it can eat the memory. Waiting for a decode slot does not hold a thread.
+    /// </summary>
+    private static async Task<Image?> LoadImageAsync(string path, Func<bool> stillWanted)
     {
-        if (!System.IO.File.Exists(path))
+        if (!await Task.Run(() => ImageHeader.IsSafeToDecode(path)))
         {
             return null;
         }
+        await DecodeSlots.WaitAsync();
+        try
+        {
+            return stillWanted() ? await Task.Run(() => Decode(path)) : null;
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"Picture failed to load: {path}: {error.Message}");
+            return null;
+        }
+        finally
+        {
+            DecodeSlots.Release();
+        }
+    }
+
+    private static Image? Decode(string path)
+    {
         var image = Image.LoadFromFile(path);
         if (image is null || image.IsEmpty())
         {
