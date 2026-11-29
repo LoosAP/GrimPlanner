@@ -164,6 +164,12 @@ public partial class Main : Control
             {
                 _builder.StartPainting();
             }
+            var slide = Array.IndexOf(OS.GetCmdlineUserArgs(), "--slide");
+            if (slide >= 0 && slide + 2 < OS.GetCmdlineUserArgs().Length)
+            {
+                await ToSignal(GetTree().CreateTimer(milliseconds / 2000.0), SceneTreeTimer.SignalName.Timeout);
+                _builder.SlideDemo(OS.GetCmdlineUserArgs()[slide + 1], OS.GetCmdlineUserArgs()[slide + 2]);
+            }
         }
         if (buildModel is not null && _builder is not null && _catalog.Models.FirstOrDefault(m => m.Name == buildModel) is { } model)
         {
@@ -553,7 +559,9 @@ public partial class Main : Control
                     if (_builder?.CurrentBuild is { ModelId: { } open } build && moves.TryGetValue(open, out var now))
                     {
                         build.ModelId = now;
+                        build.IsPreset = _store.GetBuild(build.Id)?.IsPreset ?? build.IsPreset; // it may have given way to the new id's own preset
                     }
+                    _army?.FollowMovedModels(moves);
                 }
             }
             ModelMoves.Save(AppPaths.KnownModelsFile, current);

@@ -298,6 +298,18 @@ public partial class ArmyView : HSplitContainer
     /// <summary>Called when the library was scanned again: the model picker follows.</summary>
     public void LibraryChanged() => FillUnitEditor();
 
+    /// <summary>The open list is a copy: give its units the new ids of moved models, or saving it would write the old ones back.</summary>
+    public void FollowMovedModels(IReadOnlyDictionary<string, string> moves)
+    {
+        foreach (var unit in _list?.Units ?? Enumerable.Empty<ListUnit>())
+        {
+            if (unit.ModelId is { } old && moves.TryGetValue(old, out var now))
+            {
+                unit.ModelId = now;
+            }
+        }
+    }
+
     // ---------- layout ----------
 
     private Control BuildLeft()

@@ -34,7 +34,14 @@ Press **Build** on a model, or switch to the **Builder** tab.
 
 - If the model has a saved preset, it opens. A model with several loadouts (sub-folders that each hold a body,
   such as *Boltgun*, *Melta*, *Plasma gun*) asks which one to start from. Kits exported in their assembled pose
-  are put together automatically; kits laid out for printing start with the loadout's body.
+  are put together automatically; kits laid out for printing start with the loadout's body. When most of a
+  loadout is in place but a few parts were exported elsewhere, the figure is built and the status line names the
+  parts it left out: add them and move them in with **Slide**.
+- **Slide:** moves the selected part (with everything attached to it) along one axis to where it sits best against
+  the other parts: most surface contact without sinking in. Use it for parts without matching sockets: a torso onto
+  legs (−Z), a helmet onto a neck (−Z), a pauldron onto a shoulder (towards the body), a stray arm back to its
+  shoulder. It keeps the part's orientation; **Turn 90°** turns the selected part a quarter turn about X, Y or Z
+  first (a pauldron facing the wrong way, an arm lying flat for printing).
 - **Add or swap parts:** search this model's parts or the whole library, then **Add** (the part snaps to a
   free socket of a kind it has) or **Swap selected** (replaces the selected part, keeping its socket).
 - **Attach:** pick a socket of another part (**To**) and one of the selected part (**With**), then **Snap**.

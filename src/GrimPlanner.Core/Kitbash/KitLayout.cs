@@ -108,6 +108,44 @@ public static class KitLayoutDetector
         return chosen;
     }
 
+    /// <summary>
+    /// For a loadout that is not in assembled pose as a whole: the largest group of touching parts
+    /// around the anchor (index 0), if that group is itself an assembled figure of at least three
+    /// parts. Measured on the real library: 28 of 130 loadouts fail the whole-loadout test only
+    /// because one to three parts were exported elsewhere (Malum Caedo's left arm sits 9 mm off;
+    /// "RG Studded Pad" alternatives lie beside the figure). Null when there is no such group.
+    /// </summary>
+    public static IReadOnlyList<int>? CoreGroup(IReadOnlyList<PartBounds> parts)
+    {
+        if (parts.Count < 3)
+        {
+            return null;
+        }
+        var group = new int[parts.Count];
+        for (var i = 0; i < group.Length; i++)
+        {
+            group[i] = i;
+        }
+        int Find(int i) => group[i] == i ? i : group[i] = Find(group[i]);
+        for (var i = 0; i < parts.Count; i++)
+        {
+            for (var j = i + 1; j < parts.Count; j++)
+            {
+                if (parts[i].Touches(parts[j], TouchToleranceMm))
+                {
+                    group[Find(i)] = Find(j);
+                }
+            }
+        }
+        var root = Find(0);
+        var core = Enumerable.Range(0, parts.Count).Where(i => Find(i) == root).ToList();
+        if (core.Count < 3 || core.Count == parts.Count)
+        {
+            return null;
+        }
+        return Detect(core.Select(i => parts[i]).ToList()) == KitLayout.AssembledPose ? core : null;
+    }
+
     private static int LargestGroup(IReadOnlyList<PartBounds> parts)
     {
         var group = new int[parts.Count];

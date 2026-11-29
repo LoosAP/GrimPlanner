@@ -57,6 +57,18 @@ public sealed class ModelMovesTests : IDisposable
     }
 
     [Fact]
+    public void Models_without_files_are_never_matched()
+    {
+        var empty = ModelMoves.Fingerprint(new ModelEntry
+        {
+            Id = "A/Old/Empty", Name = "Empty", RootPath = "r", RelativePath = "A/Old/Empty", FullPath = "r/A/Old/Empty",
+            IsSingleFile = false, Tags = new Dictionary<string, string>(), Parts = Array.Empty<PartEntry>(),
+        });
+
+        Assert.Empty(ModelMoves.Find(new[] { "A/Old/Empty" }, Scan(("A/Old/Empty", empty)), Scan(("A/New/Empty", empty))));
+    }
+
+    [Fact]
     public void A_rename_that_only_changes_letter_case_is_followed()
     {
         var before = Scan(("space marines/universal/kits/primaris builder", "kit"));

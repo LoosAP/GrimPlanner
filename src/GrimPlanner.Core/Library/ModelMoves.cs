@@ -29,6 +29,9 @@ public static class ModelMoves
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", lines))));
     }
 
+    /// <summary>The fingerprint of a model without part files: says nothing, never matched.</summary>
+    private static readonly string Empty = Convert.ToHexString(SHA256.HashData(Array.Empty<byte>()));
+
     /// <summary>Id → fingerprint for every model of a catalog.</summary>
     public static Dictionary<string, string> Fingerprints(IEnumerable<ModelEntry> models) =>
         models.GroupBy(m => m.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => Fingerprint(g.First()), StringComparer.Ordinal);
@@ -45,7 +48,7 @@ public static class ModelMoves
         var moves = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var id in savedIds.Distinct(StringComparer.Ordinal))
         {
-            if (current.ContainsKey(id) || !previous.TryGetValue(id, out var fingerprint))
+            if (current.ContainsKey(id) || !previous.TryGetValue(id, out var fingerprint) || fingerprint == Empty)
             {
                 continue; // still there, or not seen in the last scan (deleted long ago: never guessed)
             }

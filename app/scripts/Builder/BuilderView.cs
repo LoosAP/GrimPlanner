@@ -226,6 +226,24 @@ public partial class BuilderView : HSplitContainer
         var placeRow = new HBoxContainer();
         placeRow.AddChild(SmallButton("builder.put_on_base", PutOnBase));
         box.AddChild(placeRow);
+        var slideRow = new HBoxContainer();
+        slideRow.AddChild(new Label { Text = Localization.T("builder.slide"), TooltipText = Localization.T("builder.slide_tip") });
+        foreach (var (label, axis) in new[] { ("−X", -NVector3.UnitX), ("+X", NVector3.UnitX), ("−Y", -NVector3.UnitY), ("+Y", NVector3.UnitY), ("−Z", -NVector3.UnitZ), ("+Z", NVector3.UnitZ) })
+        {
+            var button = new Button { Text = label, TooltipText = Localization.T("builder.slide_tip") };
+            button.Pressed += () => SlideSelected(axis);
+            slideRow.AddChild(button);
+        }
+        box.AddChild(slideRow);
+        var turnRow = new HBoxContainer();
+        turnRow.AddChild(new Label { Text = Localization.T("builder.turn90") });
+        foreach (var (label, axis) in new[] { ("X", NVector3.UnitX), ("Y", NVector3.UnitY), ("Z", NVector3.UnitZ) })
+        {
+            var button = new Button { Text = label };
+            button.Pressed += () => TurnSelected(axis);
+            turnRow.AddChild(button);
+        }
+        box.AddChild(turnRow);
         _roll = new HSlider { MinValue = -180, MaxValue = 180, Step = 5, TooltipText = Localization.T("builder.roll") };
         _roll.ValueChanged += _ => Reroll();
         box.AddChild(Row("builder.roll", _roll));
@@ -312,9 +330,12 @@ public partial class BuilderView : HSplitContainer
                 return;
             }
             Open(result.Build);
-            _status.Text = result.Layout == KitLayout.AssembledPose
-                ? Localization.T("builder.auto_assembled", result.Build.Nodes.Count, string.IsNullOrEmpty(result.Loadout) ? model.Name : result.Loadout)
-                : Localization.T("builder.print_layout");
+            var loadoutName = string.IsNullOrEmpty(result.Loadout) ? model.Name : result.Loadout;
+            _status.Text = result.Layout != KitLayout.AssembledPose
+                ? Localization.T("builder.print_layout")
+                : result.LeftOut.Count > 0
+                    ? Localization.T("builder.auto_assembled_partly", result.Build.Nodes.Count, loadoutName, string.Join(", ", result.LeftOut))
+                    : Localization.T("builder.auto_assembled", result.Build.Nodes.Count, loadoutName);
         }
         catch (Exception error)
         {
@@ -347,6 +368,115 @@ public partial class BuilderView : HSplitContainer
         list.ItemActivated += _ => { dialog.Hide(); Start(); };
         AddChild(dialog);
         dialog.PopupCentered();
+    }
+
+    /// <summary>
+    /// Moves the selected part (with everything attached to it) along a build axis to where it sits
+    /// best against the other parts: see <see cref="KitFitter"/>.
+    /// </summary>
+    private async void SlideSelected(NVector3 axis)
+    {
+        if (_build is null || _selected is not { } node)
+        {
+            SetStatus("builder.select_first");
+            return;
+        }
+        try
+        {
+            var moving = Subtree(node);
+            var points = new List<NVector3>();
+            var targets = new List<(MeshData, System.Numerics.Matrix4x4)>();
+            foreach (var n in _build.Nodes.ToList())
+            {
+                var assets = await _cache.Get(n.FilePath);
+                if (!IsInstanceValid(this) || _build is null)
+                {
+                    return;
+                }
+                var world = _build.WorldTransform(n);
+                if (moving.Contains(n))
+                {
+                    points.AddRange(KitFitter.Sample(assets.Working, world, 3000 / moving.Count + 200));
+                }
+                else
+                {
+                    targets.Add((assets.Working, world));
+                }
+            }
+            if (targets.Count == 0)
+            {
+                SetStatus("builder.slide_nothing");
+                return;
+            }
+            var result = await Task.Run(() => KitFitter.Slide(points, targets, axis));
+            if (!IsInstanceValid(this) || _build is null || _selected != node)
+            {
+                return;
+            }
+            if (result is null)
+            {
+                SetStatus("builder.slide_nothing");
+                return;
+            }
+            _build.SetWorldTransform(node, _build.WorldTransform(node) * System.Numerics.Matrix4x4.CreateTranslation(axis * result.Distance));
+            Refresh();
+            _scene.PlaceGizmo(_build);
+            SetStatusText(Localization.T("builder.slid", result.Distance.ToString("0.0", System.Globalization.CultureInfo.CurrentCulture), result.Touched));
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    /// <summary>Turns the selected part a quarter turn about a build axis through its own centre.</summary>
+    private async void TurnSelected(NVector3 axis)
+    {
+        if (_build is null || _selected is not { } node)
+        {
+            SetStatus("builder.select_first");
+            return;
+        }
+        try
+        {
+            var assets = await _cache.Get(node.FilePath);
+            if (!IsInstanceValid(this) || _build is null || _selected != node)
+            {
+                return;
+            }
+            var world = _build.WorldTransform(node);
+            var box = BasePlacement.WorldBounds(assets.Bounds(node.Name), world);
+            var centre = (box.Min + box.Max) / 2;
+            var turn = System.Numerics.Matrix4x4.CreateTranslation(-centre)
+                * System.Numerics.Matrix4x4.CreateFromAxisAngle(axis, MathF.PI / 2)
+                * System.Numerics.Matrix4x4.CreateTranslation(centre);
+            _build.SetWorldTransform(node, world * turn);
+            Refresh();
+            _scene.PlaceGizmo(_build);
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    /// <summary>A node and everything attached below it.</summary>
+    private HashSet<BuildNode> Subtree(BuildNode node)
+    {
+        var result = new HashSet<BuildNode> { node };
+        var queue = new Queue<BuildNode>();
+        queue.Enqueue(node);
+        while (queue.Count > 0)
+        {
+            foreach (var child in _build!.Children(queue.Dequeue()))
+            {
+                if (result.Add(child))
+                {
+                    queue.Enqueue(child);
+                }
+            }
+        }
+        return result;
     }
 
     /// <summary>
@@ -446,6 +576,25 @@ public partial class BuilderView : HSplitContainer
             ShowSockets();
             _scene.PlaceGizmo(_build);
         }
+    }
+
+    /// <summary>Developer aid (--slide "part" axis): selects a part by name and slides it along "-X", "+Z", ...</summary>
+    public void SlideDemo(string partName, string axis)
+    {
+        if (_build?.Nodes.FirstOrDefault(n => n.Name == partName) is not { } node)
+        {
+            SetStatusText($"no part '{partName}'");
+            return;
+        }
+        Select(node);
+        var sign = axis.StartsWith('-') ? -1f : 1f;
+        var direction = axis.TrimStart('+', '-').ToUpperInvariant() switch
+        {
+            "X" => NVector3.UnitX,
+            "Y" => NVector3.UnitY,
+            _ => NVector3.UnitZ,
+        };
+        SlideSelected(direction * sign);
     }
 
     /// <summary>Developer aid (--open-build): opens a saved build right away.</summary>

@@ -10,7 +10,15 @@ namespace GrimPlanner.Core.Kitbash;
 /// </summary>
 public static class BuildStarter
 {
-    public sealed record Result(Build Build, string Loadout, KitLayout Layout);
+    public sealed record Result(Build Build, string Loadout, KitLayout Layout)
+    {
+        /// <summary>
+        /// Parts of the loadout that were not placed because they lie away from the assembled figure
+        /// (exported elsewhere, or spare alternatives): the builder names them so the user can add
+        /// and slide them in.
+        /// </summary>
+        public IReadOnlyList<string> LeftOut { get; init; } = Array.Empty<string>();
+    }
 
     /// <summary>
     /// The loadouts (top sub-folders) a build can start from, in the order <see cref="Start"/> tries
@@ -84,6 +92,14 @@ public static class BuildStarter
             if (place.Count > 1 || anchor.Type == PartType.FullModel)
             {
                 return new Result(Assemble(model, parts, place, keyOf), loadout.Key, KitLayout.AssembledPose);
+            }
+            // most of the loadout in place, a few parts elsewhere: build the figure, name the rest
+            if (KitLayoutDetector.CoreGroup(bounds) is { } core)
+            {
+                var coreParts = core.Select(i => parts[i]).ToList();
+                var corePlace = KitLayoutDetector.PartsToPlace(core.Select(i => bounds[i]).ToList());
+                var leftOut = parts.Where((_, i) => !core.Contains(i)).Select(p => p.Name).ToList();
+                return new Result(Assemble(model, coreParts, corePlace, keyOf), loadout.Key, KitLayout.AssembledPose) { LeftOut = leftOut };
             }
         }
         return new Result(Assemble(model, new List<PartEntry> { main }, new[] { 0 }, keyOf), LoadoutOf(main), KitLayout.PrintLayout);

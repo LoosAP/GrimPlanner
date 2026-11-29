@@ -19,6 +19,26 @@ public sealed class BuildStarterTests : IDisposable
         _bounds[path] = new PartBounds(relative, centre - half, centre + half);
     }
 
+    private void PartBox(string relative, Vector3 min, Vector3 max, int bytes = 1000)
+    {
+        var path = _library.File(relative, new byte[bytes]);
+        _bounds[path] = new PartBounds(relative, min, max);
+    }
+
+    /// <summary>The Malum Caedo "Boltgun" loadout as measured: in place, except the left arm and its chainsword 9 mm off.</summary>
+    private void MalumBoltgun()
+    {
+        PartBox("Hobby Tools/Malum/Boltgun/FixedBodyFullFINAL.stl", new(-23, -18, 0), new(0, 10, 35), bytes: 9000);
+        PartBox("Hobby Tools/Malum/Boltgun/BeakyHelm.stl", new(-9, -10, 30), new(-2, -1, 39));
+        PartBox("Hobby Tools/Malum/Boltgun/BackPack.stl", new(-16, 0, 24), new(3, 8, 40));
+        PartBox("Hobby Tools/Malum/Boltgun/LeftVetPauldron.stl", new(-1, -7, 24), new(7, 4, 34));
+        PartBox("Hobby Tools/Malum/Boltgun/RightVetPauldron.stl", new(-18, -11, 25), new(-11, -1, 35));
+        PartBox("Hobby Tools/Malum/Boltgun/RightArmVet.stl", new(-17, -15, 26), new(-11, -2, 33));
+        PartBox("Hobby Tools/Malum/Boltgun/Boltgun.stl", new(-18, -31, 25), new(-13, -15, 36));
+        PartBox("Hobby Tools/Malum/Boltgun/LeftArmVet2.0.stl", new(11, -6, 19), new(19, 2, 32));
+        PartBox("Hobby Tools/Malum/Boltgun/FixedChainsaw.stl", new(5, -27, 5), new(10, 7, 21));
+    }
+
     private ModelEntry Model() =>
         Assert.Single(new LibraryScanner(LibraryLayout.Default()).Scan(new[] { _library.Path }).Models);
 
@@ -125,5 +145,32 @@ public sealed class BuildStarterTests : IDisposable
 
         Assert.Equal(KitLayout.PrintLayout, melta.Layout);
         Assert.Equal("body", Assert.Single(melta.Build.Nodes).Name);
+    }
+
+    [Fact]
+    public void A_loadout_with_a_few_parts_elsewhere_builds_the_rest_and_names_them()
+    {
+        MalumBoltgun();
+
+        var result = Start();
+
+        Assert.Equal(KitLayout.AssembledPose, result.Layout);
+        Assert.Equal(7, result.Build.Nodes.Count);
+        Assert.Equal("FixedBodyFullFINAL", result.Build.Root!.Name);
+        Assert.Equal(new[] { "FixedChainsaw", "LeftArmVet2.0" }, result.LeftOut.OrderBy(n => n));
+    }
+
+    [Fact]
+    public void Core_group_needs_three_parts_around_the_anchor_and_something_left_out()
+    {
+        var body = new PartBounds("body", new Vector3(0, 0, 0), new Vector3(10, 10, 30));
+        var head = new PartBounds("head", new Vector3(3, 3, 29), new Vector3(7, 7, 35));
+        var arm = new PartBounds("arm", new Vector3(9, 3, 18), new Vector3(14, 7, 28));
+        var far = new PartBounds("far", new Vector3(60, 0, 0), new Vector3(70, 10, 10));
+
+        Assert.Equal(new[] { 0, 1, 2 }, KitLayoutDetector.CoreGroup(new[] { body, head, arm, far }));
+        Assert.Null(KitLayoutDetector.CoreGroup(new[] { body, head, far }));          // only two in the group
+        Assert.Null(KitLayoutDetector.CoreGroup(new[] { body, head, arm }));          // nothing left out: the whole loadout decides
+        Assert.Null(KitLayoutDetector.CoreGroup(new[] { far, body, head, arm }));     // the anchor is the stray one
     }
 }
