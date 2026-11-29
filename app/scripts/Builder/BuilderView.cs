@@ -1,3 +1,4 @@
+using GrimPlanner.App.Painting;
 using GrimPlanner.App.Services;
 using GrimPlanner.App.Viewer;
 using GrimPlanner.Core.Kitbash;
@@ -13,7 +14,8 @@ namespace GrimPlanner.App.Builder;
 /// <summary>
 /// The builder workspace: saved builds and the part tree on the left, the 3D view in the middle,
 /// and on the right the selected part (snap to a socket, turn, unsnap, remove), its sockets
-/// (proposed or saved, editable) and a part picker to add or swap parts.
+/// (proposed or saved, editable) and a part picker to add or swap parts. In paint mode the right
+/// side is the <see cref="PaintPanel"/> instead.
 /// </summary>
 public partial class BuilderView : HSplitContainer
 {
@@ -53,6 +55,10 @@ public partial class BuilderView : HSplitContainer
     private FileDialog _exportDialog = null!;
     private FileDialog _unitSaveDialog = null!;
     private FileDialog _unitOpenDialog = null!;
+    private Control _assembly = null!;
+    private PaintPanel? _paint;
+    private OptionButton? _mode;
+    private bool _painting;
 
     /// <summary>The build being edited, so a rebuilt interface (language change) can carry it over.</summary>
     public Build? CurrentBuild => _build;
@@ -80,7 +86,20 @@ public partial class BuilderView : HSplitContainer
         var right = new HSplitContainer { SplitOffsets = new[] { -360 } };
         AddChild(right);
         right.AddChild(BuildViewport());
-        right.AddChild(BuildInspector());
+        var side = new VBoxContainer { CustomMinimumSize = new Vector2(340, 0) };
+        right.AddChild(side);
+        _assembly = BuildInspector();
+        _assembly.SizeFlagsVertical = SizeFlags.ExpandFill;
+        side.AddChild(_assembly);
+        if (_settings().PaintingEnabled)
+        {
+            _paint = new PaintPanel { SizeFlagsVertical = SizeFlags.ExpandFill };
+            _paint.Setup(_store, _cache, _scene, _catalog, () => _build, () => _selected, SetStatusText);
+            var paintBox = Wrap(_paint);
+            paintBox.SizeFlagsVertical = SizeFlags.ExpandFill;
+            paintBox.Visible = false;
+            side.AddChild(paintBox);
+        }
         RefreshBuildList();
         ShowSelection();
         if (_restore is { } restore)
@@ -142,6 +161,14 @@ public partial class BuilderView : HSplitContainer
                 _build.Name = text;
             }
         };
+        if (_settings().PaintingEnabled)
+        {
+            _mode = new OptionButton();
+            _mode.AddItem(Localization.T("builder.mode_assemble"));
+            _mode.AddItem(Localization.T("builder.mode_paint"));
+            _mode.ItemSelected += index => SetPainting(index == 1);
+            bar.AddChild(_mode);
+        }
         bar.AddChild(_name);
         bar.AddChild(SmallButton("builder.save", () => Save(preset: false)));
         _savePreset = SmallButton("builder.save_preset", () => Save(preset: true));
@@ -285,7 +312,39 @@ public partial class BuilderView : HSplitContainer
         _pickerScope.Select(build.ModelId is null ? 1 : 0);
         FillPicker();
         _ = RelocateThenLoadSockets(build);
+        if (_painting)
+        {
+            _paint?.RepaintAll();
+        }
     }
+
+    /// <summary>Switches the right side and the 3D view between assembling and painting.</summary>
+    private void SetPainting(bool on)
+    {
+        _painting = on && _paint is not null;
+        _mode?.Select(_painting ? 1 : 0);
+        _assembly.Visible = !_painting;
+        if (_paint?.GetParent() is Control paintBox)
+        {
+            paintBox.Visible = _painting;
+        }
+        _scene.PaintMode = _painting;
+        if (_painting)
+        {
+            _paint!.OnSelectionChanged();
+        }
+        if (_build is not null)
+        {
+            ShowSockets();
+            _scene.PlaceGizmo(_build);
+        }
+    }
+
+    /// <summary>Developer aid (--paint): opens paint mode.</summary>
+    public void StartPainting() => SetPainting(true);
+
+    /// <summary>Developer aid (--paint-demo): uses the paint tools in the middle of the 3D view.</summary>
+    public void PaintDemo() => _paint?.Demo(_viewport.Size / 2);
 
     /// <summary>Finds moved part files first, so their sockets load from the right place.</summary>
     private async Task RelocateThenLoadSockets(Build build)
@@ -396,6 +455,10 @@ public partial class BuilderView : HSplitContainer
         }
         ShowSelection();
         _ = EnsureSockets(node);
+        if (_painting)
+        {
+            _paint?.OnSelectionChanged();
+        }
     }
 
     private void ShowSelection()
@@ -525,7 +588,8 @@ public partial class BuilderView : HSplitContainer
     {
         if (_build is not null)
         {
-            _scene.ShowSockets(_build, _selected, CurrentSockets() ?? new List<Socket>(), _socketIndex);
+            // socket discs would hide the paint
+            _scene.ShowSockets(_build, _painting ? null : _selected, CurrentSockets() ?? new List<Socket>(), _socketIndex);
         }
     }
 
@@ -874,6 +938,11 @@ public partial class BuilderView : HSplitContainer
                 newOwn = sockets.FirstOrDefault(s => s.Kind == a.ChildKind) ?? sockets.FirstOrDefault(s => s.Kind == a.ParentKind);
             }
             _build.Swap(_selected, assets.Key, path, part.Name, parentSocket, newOwn);
+            if (_selected.Paint is { } oldPaint)
+            {
+                // fills, strokes and decals were placed on the old part's mesh; only auto carries over
+                _selected.Paint = oldPaint.Auto ? null : new GrimPlanner.Core.Painting.NodePaint { Auto = false };
+            }
             _scene.Sync(_build, _cache, frame: false);
             Select(_selected);
             Refresh();
@@ -940,9 +1009,35 @@ public partial class BuilderView : HSplitContainer
                 sockets[node.PartKey] = entry.Sockets;
             }
         }
+        var scheme = _paint?.CurrentScheme;
+        var used = _build.Nodes.SelectMany(n => n.Paint is { } p ? p.Regions.Values.Concat(p.Vertices.Values) : Enumerable.Empty<string>())
+            .Concat(scheme?.Roles.Values.SelectMany(r => r.PaintIds) ?? Enumerable.Empty<string>())
+            .ToHashSet(StringComparer.Ordinal);
+        var customPaints = _paint?.Paints.All.Where(p => p.IsCustom && used.Contains(p.Id)).ToList();
+        Dictionary<string, GrimPlanner.Core.Painting.PartRegions>? regions = null;
+        if (_paint is not null)
+        {
+            // roles fixed in this session, else the ones saved earlier
+            var known = _paint.KnownRegions();
+            regions = new Dictionary<string, GrimPlanner.Core.Painting.PartRegions>(StringComparer.Ordinal);
+            foreach (var key in _build.Nodes.Select(n => n.PartKey).Distinct())
+            {
+                var found = known.TryGetValue(key, out var loaded) ? loaded : _store.GetRegions(key);
+                if (found is not null)
+                {
+                    regions[key] = found;
+                }
+            }
+        }
         try
         {
-            await System.IO.File.WriteAllTextAsync(file, KitbashJson.WriteUnit(_build, sockets));
+            var json = KitbashJson.WriteUnit(_build, sockets, scheme, customPaints, regions);
+            if (System.Text.Encoding.UTF8.GetByteCount(json) > KitbashJson.MaxUnitFileBytes)
+            {
+                SetStatus("builder.unit_too_large");
+                return;
+            }
+            await System.IO.File.WriteAllTextAsync(file, json);
             SetStatus("builder.unit_exported");
         }
         catch (Exception error)
@@ -987,7 +1082,8 @@ public partial class BuilderView : HSplitContainer
             }
             var missing = lost.Count;
             // a fresh id: saving must not overwrite a build already stored under the sender's id
-            var imported = new Build { Name = unit.Build.Name, ModelId = unit.Build.ModelId, Nodes = unit.Build.Nodes };
+            var imported = new Build { Name = unit.Build.Name, ModelId = unit.Build.ModelId, Nodes = unit.Build.Nodes, SchemeId = unit.Build.SchemeId };
+            _paint?.Adopt(unit, imported);
             Open(imported);
             SetStatusText(missing == 0 ? Localization.T("builder.unit_imported") : Localization.T("builder.unit_missing", missing));
         }
@@ -1011,6 +1107,11 @@ public partial class BuilderView : HSplitContainer
             return;
         }
         var camera = _scene.Camera;
+        if (_painting && _paint is not null && HandlePaintInput(@event))
+        {
+            _viewport.AcceptEvent();
+            return;
+        }
         switch (@event)
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } press:
@@ -1062,6 +1163,33 @@ public partial class BuilderView : HSplitContainer
                     _viewport.AcceptEvent();
                 }
                 break;
+        }
+    }
+
+    /// <summary>Paint tools take clicks on the selected part; clicks elsewhere select or orbit as usual.</summary>
+    private bool HandlePaintInput(InputEvent @event)
+    {
+        switch (@event)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } press when !press.DoubleClick:
+                if (_paint!.HandlePress(press.Position))
+                {
+                    return true;
+                }
+                if (_scene.Pick(_build!, press.Position) is { } hit && hit.Node != _selected?.Id)
+                {
+                    Select(_build!.Find(hit.Node));
+                    return true;
+                }
+                return false;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } when _paint!.Brushing:
+                _paint.HandleRelease();
+                return true;
+            case InputEventMouseMotion motion when (motion.ButtonMask & MouseButtonMask.Left) != 0 && _paint!.Brushing:
+                _paint.HandleDrag(motion.Position);
+                return true;
+            default:
+                return false;
         }
     }
 

@@ -73,7 +73,7 @@ public partial class Main : Control
             var buildModel = build >= 0 && build + 1 < userArgs.Length ? userArgs[build + 1] : null;
             var add = Array.IndexOf(userArgs, "--add-part");
             var addPart = add >= 0 && add + 1 < userArgs.Length ? userArgs[add + 1] : null;
-            CaptureLater(userArgs[capture + 1], int.Parse(userArgs[capture + 2]), index, buildModel, addPart);
+            CaptureLater(userArgs[capture + 1], int.Parse(userArgs[capture + 2]), index, buildModel, addPart, userArgs.Contains("--paint"));
         }
     }
 
@@ -103,11 +103,11 @@ public partial class Main : Control
 
     /// <summary>
     /// Developer aid for docs and checks without a desktop screenshot tool:
-    /// "-- --capture shot.png 4000 [--select 3] [--build-model "Name"]" waits for the scan,
+    /// "-- --capture shot.png 4000 [--select 3] [--build-model "Name" [--paint]]" waits for the scan,
     /// optionally selects a result or opens a model in the builder, waits the given milliseconds,
     /// saves the window as PNG and quits.
     /// </summary>
-    private async void CaptureLater(string path, int milliseconds, int selectIndex, string? buildModel, string? addPart)
+    private async void CaptureLater(string path, int milliseconds, int selectIndex, string? buildModel, string? addPart, bool paint)
     {
         while (_catalog.Models.Count == 0 && _settings.LibraryRoots.Count > 0)
         {
@@ -126,6 +126,15 @@ public partial class Main : Control
             }
             UpdateEmptyState();
             _builder.StartFromModel(model);
+            if (paint)
+            {
+                _builder.StartPainting();
+                if (OS.GetCmdlineUserArgs().Contains("--paint-demo"))
+                {
+                    await ToSignal(GetTree().CreateTimer(milliseconds / 2000.0), SceneTreeTimer.SignalName.Timeout);
+                    _builder.PaintDemo();
+                }
+            }
             if (addPart is not null)
             {
                 await ToSignal(GetTree().CreateTimer(milliseconds / 2000.0), SceneTreeTimer.SignalName.Timeout);
@@ -474,7 +483,7 @@ public partial class Main : Control
     {
         var rootsChanged = !updated.LibraryRoots.SequenceEqual(_settings.LibraryRoots, StringComparer.OrdinalIgnoreCase);
         var languageChanged = updated.Language != _settings.Language;
-        var builderChanged = updated.BuilderEnabled != _settings.BuilderEnabled;
+        var builderChanged = updated.BuilderEnabled != _settings.BuilderEnabled || updated.PaintingEnabled != _settings.PaintingEnabled;
         _settings = updated;
         SaveSettings();
         _partCache.DisplayLimit = PreviewBudget.TriangleLimit(_settings, RenderingServer.GetVideoAdapterName());

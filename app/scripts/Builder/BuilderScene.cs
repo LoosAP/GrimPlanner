@@ -1,3 +1,4 @@
+using GrimPlanner.App.Painting;
 using GrimPlanner.App.Services;
 using GrimPlanner.App.Viewer;
 using GrimPlanner.Core.Kitbash;
@@ -22,6 +23,8 @@ public partial class BuilderScene : StudioScene
     private StandardMaterial3D _normal = null!;
     private StandardMaterial3D _selected = null!;
     private Guid? _selection;
+    private readonly Dictionary<Guid, (ArrayMesh Mesh, ShaderMaterial Material)> _painted = new();
+    private bool _paintMode;
 
     public TransformGizmo Gizmo { get; private set; } = null!;
 
@@ -43,12 +46,13 @@ public partial class BuilderScene : StudioScene
             _parts[gone].QueueFree();
             _parts.Remove(gone);
             _assets.Remove(gone);
+            _painted.Remove(gone);
         }
         foreach (var node in build.Nodes)
         {
             if (!_parts.TryGetValue(node.Id, out var instance))
             {
-                instance = new MeshInstance3D { MaterialOverride = node.Id == _selection ? _selected : _normal };
+                instance = new MeshInstance3D { MaterialOverride = MaterialFor(node.Id) };
                 AddChild(instance);
                 _parts[node.Id] = instance;
             }
@@ -77,8 +81,13 @@ public partial class BuilderScene : StudioScene
                 {
                     _meshes[assets.Path] = mesh = assets.Display.ToArrayMesh();
                 }
-                instance.Mesh = mesh;
+                if (_assets.TryGetValue(node.Id, out var old) && !string.Equals(old.Path, assets.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    _painted.Remove(node.Id); // a swapped part: its old paint doesn't fit the new mesh
+                }
                 _assets[node.Id] = assets;
+                ShowMesh(node.Id, instance);
+                PartLoaded?.Invoke(node.Id);
             }
             catch (Exception error)
             {
@@ -124,13 +133,76 @@ public partial class BuilderScene : StudioScene
         _selection = id;
         foreach (var (partId, instance) in _parts)
         {
-            instance.MaterialOverride = partId == id ? _selected : _normal;
+            ShowMesh(partId, instance);
         }
         PlaceGizmo(build);
     }
 
+    /// <summary>Raised when a part's mesh has loaded (painting colours it then).</summary>
+    public event Action<Guid>? PartLoaded;
+
+    /// <summary>The loaded meshes of a part, or null while it is still loading.</summary>
+    public PartAssets? AssetsOf(Guid id) => _assets.TryGetValue(id, out var assets) ? assets : null;
+
+    /// <summary>In paint mode parts show their paint instead of grey, and the gizmo is hidden.</summary>
+    public bool PaintMode
+    {
+        get => _paintMode;
+        set
+        {
+            _paintMode = value;
+            foreach (var (id, instance) in _parts)
+            {
+                ShowMesh(id, instance);
+            }
+            if (value)
+            {
+                Gizmo.Visible = false;
+            }
+        }
+    }
+
+    /// <summary>Shows a part painted: one colour per display vertex (linear), metal in UV2.x.</summary>
+    public void SetPaint(Guid id, Color[] colors, Vector2[] metal, IReadOnlyList<(GrimPlanner.Core.Painting.Decal Decal, Texture2D Image)> decals, bool highlight)
+    {
+        if (!_assets.TryGetValue(id, out var assets) || colors.Length != assets.Display.Vertices.Length)
+        {
+            return;
+        }
+        var material = _painted.TryGetValue(id, out var existing) ? existing.Material : PaintShader.Material();
+        PaintShader.SetDecals(material, decals);
+        PaintShader.SetHighlight(material, highlight);
+        _painted[id] = (assets.Display.ToArrayMesh(colors, metal), material);
+        if (_parts.TryGetValue(id, out var instance))
+        {
+            ShowMesh(id, instance);
+        }
+    }
+
+    private void ShowMesh(Guid id, MeshInstance3D instance)
+    {
+        if (_paintMode && _painted.TryGetValue(id, out var painted))
+        {
+            instance.Mesh = painted.Mesh;
+            instance.MaterialOverride = painted.Material;
+            return;
+        }
+        if (_assets.TryGetValue(id, out var assets) && _meshes.TryGetValue(assets.Path, out var mesh))
+        {
+            instance.Mesh = mesh;
+        }
+        instance.MaterialOverride = MaterialFor(id);
+    }
+
+    private Material MaterialFor(Guid id) => id == _selection && !_paintMode ? _selected : _normal;
+
     public void PlaceGizmo(Build build)
     {
+        if (_paintMode)
+        {
+            Gizmo.Visible = false;
+            return;
+        }
         if (_selection is { } id && build.Find(id) is { } node)
         {
             // on the middle of the part, not its file origin (often far below or beside it)
@@ -237,6 +309,7 @@ public partial class BuilderScene : StudioScene
         }
         _parts.Clear();
         _assets.Clear();
+        _painted.Clear();
         _selection = null;
         ShowSockets(new Build(), null, Array.Empty<Socket>());
         Gizmo.Visible = false;

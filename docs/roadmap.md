@@ -31,16 +31,24 @@ under the head, some shoulders are missed); left and right are judged from a fro
 Auto-assembly treats a kit whose parts are all centred on the origin as a print layout, so such a kit
 that is actually stacked in place has to be assembled by hand.
 
-## v0.3: Painting (next)
+## v0.3: Painting (done)
 
-- Region detection on each part (by edges and curvature); you fix the role of a region (armour, trim,
-  lens, weapon, cloth, metal, ...) and it is saved per part.
-- Automatic painting from a chapter scheme, with per-part opt-out.
-- Chapter palette editor; paints from Citadel, Vallejo, Army Painter and AK Interactive, extendable.
-- Brush and fill tools for corrections.
-- Embossed chapter icons on pauldrons detected as their own region; decal projection for plain pauldrons
-  with images you import.
-- Painting guide: paint recipe per region.
+- Regions on each part, split along creases; a first guess at each region's role (armour, trim, lens,
+  metal, weapon casing, cloth, leather, skin, hair, gem, icon, base, detail) that you correct once per part.
+- Automatic painting from the chapter scheme of the model's library folder, with per-part opt-out.
+- Chapter palette editor; over 3,000 paints from Citadel, Vallejo, The Army Painter and AK Interactive, plus
+  your own.
+- Fill, brush and eraser for corrections.
+- The raised badge in the middle of a pauldron is guessed as its icon region; images you import can be
+  projected as decals (up to four per part).
+- Painting guide: base, shade, layer and highlight per role, and which parts use them.
+- Painting can be switched off in Settings.
+
+Known limits: region guesses are a starting point (a helmet's lenses are found only when they are separate
+regions on the reduced mesh; a bare head is guessed as armour). The preview shows base coats only.
+After v0.3 has opened the builder database, v0.2 can no longer open it (newer schema). Region
+borders follow the reduced working mesh, so they are soft on full-detail previews. Paint colours are the
+dataset's approximations. Decal images are not included in exported unit files.
 
 ## v0.4: Army planning
 

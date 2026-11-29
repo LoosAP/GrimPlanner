@@ -2,12 +2,12 @@
 
 A desktop app for people who print their own tabletop miniatures. Point it at your STL folders and it
 turns them into a searchable library: every model and every bit, sorted by chapter, faction and part type,
-with thumbnails and a 3D preview, and lets you assemble kitbashed models from those bits. Later versions add
-virtual painting in chapter colours and army planning.
+with thumbnails and a 3D preview, lets you assemble kitbashed models from those bits and paint them
+virtually in chapter colours. A later version adds army planning.
 
 GrimPlanner never changes, moves or deletes your model files. It only reads them.
 
-**Status:** early development, version 0.2 (library, search, 3D preview, assembly). See the [roadmap](docs/roadmap.md).
+**Status:** early development, version 0.3 (library, search, 3D preview, assembly, painting). See the [roadmap](docs/roadmap.md).
 
 ## What it does today
 
@@ -26,6 +26,11 @@ GrimPlanner never changes, moves or deletes your model files. It only reads them
   a named character's build can be its default preset.
 - Export a build's parts to a 3MF plate for Bambu Studio, OrcaSlicer or PrusaSlicer, and share builds as
   `.grimunit` files.
+- Painting: a build is painted automatically from its chapter's scheme (picked from the library folder),
+  part by part and region by region. Fix a region's role once (armour, trim, lens, ...), fill regions or brush
+  by hand, switch auto-paint off for single parts, put your own images on pauldrons as decals, and get a
+  painting guide (base, shade, layer, highlight per role). Over 3,000 Citadel, Vallejo, The Army Painter and
+  AK Interactive paints are built in, and you can add your own.
 - English and Hungarian interface.
 - Windows, Linux and macOS.
 

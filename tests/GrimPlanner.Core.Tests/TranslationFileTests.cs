@@ -42,5 +42,34 @@ public sealed class TranslationFileTests
         {
             Assert.True(english.ContainsKey("socket." + kind), $"missing socket.{kind}");
         }
+        foreach (var role in Enum.GetNames<Painting.RegionRole>())
+        {
+            Assert.True(english.ContainsKey("role." + role), $"missing role.{role}");
+        }
+    }
+
+    /// <summary>Every literal key the app looks up (Localization.T("...")) has a text.</summary>
+    [Fact]
+    public void Every_key_used_in_the_app_exists()
+    {
+        var english = Load("en");
+        var scripts = Path.Combine(RepoRoot(), "app", "scripts");
+        var literal = new System.Text.RegularExpressions.Regex("""Localization\.T\("([a-z0-9_.]+)"[,)]""");
+        var missing = Directory.EnumerateFiles(scripts, "*.cs", SearchOption.AllDirectories)
+            .SelectMany(file => literal.Matches(File.ReadAllText(file)).Select(m => (File: Path.GetFileName(file), Key: m.Groups[1].Value)))
+            .Where(use => !english.ContainsKey(use.Key))
+            .Select(use => $"{use.File}: {use.Key}")
+            .Distinct()
+            .ToList();
+
+        Assert.Empty(missing);
+
+        // keys built from an enum name in the app: paint tools
+        var tools = new System.Text.RegularExpressions.Regex(@"enum PaintTool\s*\{([^}]*)\}").Match(File.ReadAllText(Path.Combine(scripts, "Painting", "PaintPanel.cs")));
+        Assert.True(tools.Success);
+        foreach (var tool in tools.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            Assert.True(english.ContainsKey("paint.tool." + tool), $"missing paint.tool.{tool}");
+        }
     }
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using GrimPlanner.Core.Painting;
 using Microsoft.Data.Sqlite;
 
 namespace GrimPlanner.Core.Kitbash;
@@ -13,7 +14,7 @@ public sealed record BuildSummary(Guid Id, string Name, string? ModelId, bool Is
 /// </summary>
 public sealed class KitbashStore : IDisposable
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private readonly SqliteConnection _connection;
     private readonly object _lock = new();
 
@@ -56,6 +57,19 @@ public sealed class KitbashStore : IDisposable
                 modified   TEXT NOT NULL,
                 body       TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS builds_by_model ON builds(model_id, is_preset);
+            CREATE TABLE IF NOT EXISTS part_regions (
+                part_key  TEXT PRIMARY KEY,
+                last_path TEXT NOT NULL,
+                body      TEXT NOT NULL,
+                modified  TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS paint_schemes (
+                id       TEXT PRIMARY KEY,
+                body     TEXT NOT NULL,
+                modified TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS custom_paints (
+                id       TEXT PRIMARY KEY,
+                body     TEXT NOT NULL,
+                modified TEXT NOT NULL);
             """);
         Execute($"PRAGMA user_version = {SchemaVersion};");
     }
@@ -139,6 +153,134 @@ public sealed class KitbashStore : IDisposable
         lock (_lock)
         {
             using var command = Command("DELETE FROM builds WHERE id = $id;", ("$id", id.ToString()));
+            return command.ExecuteNonQuery() > 0;
+        }
+    }
+
+    /// <summary>Saved painting regions of a part, or null when it was never split (or the data is unreadable).</summary>
+    public PartRegions? GetRegions(string partKey)
+    {
+        lock (_lock)
+        {
+            using var command = Command("SELECT body FROM part_regions WHERE part_key = $key;", ("$key", partKey));
+            if (command.ExecuteScalar() is not string json)
+            {
+                return null;
+            }
+            try
+            {
+                var stored = KitbashJson.Read<StoredRegions>(json);
+                if (stored.VertexRegion is null || stored.Regions is null)
+                {
+                    return null;
+                }
+                var bytes = Convert.FromBase64String(stored.VertexRegion);
+                var regions = new PartRegions
+                {
+                    VertexCount = stored.VertexCount,
+                    VertexRegion = new ushort[bytes.Length / 2],
+                    Regions = stored.Regions,
+                };
+                Buffer.BlockCopy(bytes, 0, regions.VertexRegion, 0, bytes.Length / 2 * 2);
+                regions.Validate();
+                return regions;
+            }
+            catch (Exception e) when (e is FormatException or ArgumentException or System.Text.Json.JsonException)
+            {
+                return null; // found again from the mesh; roles fixed by hand are lost, which beats a crash
+            }
+        }
+    }
+
+    public void SaveRegions(string partKey, string lastPath, PartRegions regions)
+    {
+        var bytes = new byte[regions.VertexRegion.Length * 2];
+        Buffer.BlockCopy(regions.VertexRegion, 0, bytes, 0, bytes.Length);
+        var json = KitbashJson.Write(new StoredRegions(regions.VertexCount, Convert.ToBase64String(bytes), regions.Regions));
+        lock (_lock)
+        {
+            using var command = Command("""
+                INSERT INTO part_regions(part_key, last_path, body, modified) VALUES ($key, $path, $json, $at)
+                ON CONFLICT(part_key) DO UPDATE SET last_path = excluded.last_path, body = excluded.body, modified = excluded.modified;
+                """,
+                ("$key", partKey), ("$path", lastPath), ("$json", json), ("$at", Now()));
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>Region indices as little-endian ushorts in base64: a fifth of the size of a JSON array.</summary>
+    private sealed record StoredRegions(int VertexCount, string VertexRegion, List<PaintRegion> Regions);
+
+    /// <summary>The user's own and changed paint schemes.</summary>
+    public IReadOnlyList<ChapterScheme> ListSchemes() => ReadAll<ChapterScheme>("SELECT body FROM paint_schemes ORDER BY id;", s => s.Validate());
+
+    public void SaveScheme(ChapterScheme scheme) =>
+        Upsert("paint_schemes", scheme.Id, KitbashJson.Write(scheme));
+
+    public bool DeleteScheme(string id) => Delete("paint_schemes", id);
+
+    /// <summary>Paints the user added to the catalogue.</summary>
+    public IReadOnlyList<Paint> ListPaints() => ReadAll<Paint>("SELECT body FROM custom_paints ORDER BY id;", p =>
+    {
+        if (!Paint.IsValidCustom(p))
+        {
+            throw new FormatException("bad custom paint");
+        }
+    }).Select(p => p.Normalized()).ToList();
+
+    public void SavePaint(Paint paint)
+    {
+        if (!paint.IsCustom)
+        {
+            throw new ArgumentException("only custom paints are stored", nameof(paint));
+        }
+        Upsert("custom_paints", paint.Id, KitbashJson.Write(paint));
+    }
+
+    public bool DeletePaint(string id) => Delete("custom_paints", id);
+
+    private IReadOnlyList<T> ReadAll<T>(string sql, Action<T> check)
+    {
+        lock (_lock)
+        {
+            using var command = Command(sql);
+            using var reader = command.ExecuteReader();
+            var items = new List<T>();
+            while (reader.Read())
+            {
+                try
+                {
+                    var item = KitbashJson.Read<T>(reader.GetString(0));
+                    check(item);
+                    items.Add(item);
+                }
+                catch (Exception e) when (e is FormatException or System.Text.Json.JsonException)
+                {
+                    // one broken row should not hide the others
+                }
+            }
+            return items;
+        }
+    }
+
+    private void Upsert(string table, string id, string json)
+    {
+        lock (_lock)
+        {
+            using var command = Command($"""
+                INSERT INTO {table}(id, body, modified) VALUES ($id, $json, $at)
+                ON CONFLICT(id) DO UPDATE SET body = excluded.body, modified = excluded.modified;
+                """,
+                ("$id", id), ("$json", json), ("$at", Now()));
+            command.ExecuteNonQuery();
+        }
+    }
+
+    private bool Delete(string table, string id)
+    {
+        lock (_lock)
+        {
+            using var command = Command($"DELETE FROM {table} WHERE id = $id;", ("$id", id));
             return command.ExecuteNonQuery() > 0;
         }
     }

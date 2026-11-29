@@ -273,6 +273,41 @@ SOFTWARE.
    limitations under the License.
 ```
 
+## Bundled data
+
+| Data | Licence |
+|---|---|
+| Paint names, product codes, ranges and colours (`src/GrimPlanner.Core/Painting/paints.json`), from [miniature-paints](https://github.com/Arcturus5404/miniature-paints) by the Miniature Painter Pro team | MIT (text below). Copyright (c) 2022 Rick Fleuren. Converted to JSON and marked metallic by name by `scripts/import_paints.py`. |
+
+Paint and brand names are trademarks of their owners (Games Workshop, Acrylicos Vallejo, The Army Painter,
+AK Interactive). GrimPlanner is not affiliated with them; the colours are approximations for the preview.
+
+### miniature-paints: MIT License
+
+```
+MIT License
+
+Copyright (c) 2022 Rick Fleuren
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Used only to build or test
 
 | Component | Licence |
@@ -283,5 +318,6 @@ SOFTWARE.
 
 ## Data the user downloads
 
-GrimPlanner bundles no game rules, artwork or logos. Future versions will let the user download community
-game data (BSData) and import their own decals; those stay under their own licences on the user's machine.
+GrimPlanner bundles no game rules, artwork or logos. Decal images the user imports stay on the user's
+machine under their own terms. A later version will let the user download community game data; it also stays
+on the user's machine under its own licence.

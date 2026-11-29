@@ -174,7 +174,7 @@ public partial class ThumbnailRenderer : Node
     /// loader by file extension, so a file whose name and content disagree could be read differently
     /// from how it was checked.
     /// </summary>
-    private static Image? Decode(string path)
+    internal static Image? Decode(string path, int maxSide = 512)
     {
         var bytes = ImageHeader.ReadIfSafe(path, out var format);
         if (bytes is null)
@@ -195,7 +195,6 @@ public partial class ThumbnailRenderer : Node
             return null;
         }
         // render pictures shipped with a model can be several megapixels; keep only what a tile needs
-        const int maxSide = 512;
         if (image.GetWidth() > maxSide || image.GetHeight() > maxSide)
         {
             var scale = maxSide / (float)Math.Max(image.GetWidth(), image.GetHeight());

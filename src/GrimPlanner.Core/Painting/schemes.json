@@ -1,0 +1,122 @@
+{
+  "comment": "Built-in chapter schemes. 'default' gives every role a recipe; the others list only what differs. Paint ids are from paints.json (Citadel).",
+  "schemes": [
+    {
+      "id": "default",
+      "name": "Grey (unassigned)",
+      "chapters": [],
+      "roles": {
+        "Armour": { "base": "citadel/grey-seer-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/administratum-grey-layer", "highlight": "citadel/ulthuan-grey-layer" },
+        "Trim": { "base": "citadel/retributor-armour-base", "shade": "citadel/reikland-fleshshade-shade", "layer": "citadel/auric-armour-gold-layer", "highlight": "citadel/liberator-gold-layer" },
+        "Lens": { "base": "citadel/mephiston-red-base", "shade": "citadel/carroburg-crimson-shade", "layer": "citadel/evil-sunz-scarlet-layer", "highlight": "citadel/fire-dragon-bright-layer" },
+        "Metal": { "base": "citadel/leadbelcher-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/ironbreaker-layer", "highlight": "citadel/stormhost-silver-layer" },
+        "Weapon": { "base": "citadel/abaddon-black-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/eshin-grey-layer", "highlight": "citadel/dawnstone-layer" },
+        "Cloth": { "base": "citadel/rakarth-flesh-base", "shade": "citadel/agrax-earthshade-shade", "layer": "citadel/pallid-wych-flesh-layer", "highlight": "citadel/white-scar-layer" },
+        "Leather": { "base": "citadel/rhinox-hide-base", "shade": "citadel/agrax-earthshade-shade", "layer": "citadel/doombull-brown-layer", "highlight": "citadel/tuskgor-fur-layer" },
+        "Skin": { "base": "citadel/bugman-glow-base", "shade": "citadel/reikland-fleshshade-shade", "layer": "citadel/cadian-fleshtone-layer", "highlight": "citadel/kislev-flesh-layer" },
+        "Hair": { "base": "citadel/rhinox-hide-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/mournfang-brown-base", "highlight": "citadel/tuskgor-fur-layer" },
+        "Gem": { "base": "citadel/khorne-red-base", "shade": "citadel/carroburg-crimson-shade", "layer": "citadel/evil-sunz-scarlet-layer", "highlight": "citadel/white-scar-layer" },
+        "Icon": { "base": "citadel/corax-white-base", "shade": "citadel/apothecary-white-contrast", "highlight": "citadel/white-scar-layer" },
+        "Base": { "base": "citadel/armageddon-dust-technical", "shade": "citadel/agrax-earthshade-shade", "layer": "citadel/ushabti-bone-layer", "highlight": "citadel/screaming-skull-layer" },
+        "Detail": { "base": "citadel/rakarth-flesh-base", "shade": "citadel/agrax-earthshade-shade", "layer": "citadel/ushabti-bone-layer", "highlight": "citadel/screaming-skull-layer" }
+      }
+    },
+    {
+      "id": "ultramarines", "name": "Ultramarines", "chapters": [ "Ultramarines" ],
+      "roles": {
+        "Armour": { "base": "citadel/macragge-blue-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/calgar-blue-layer", "highlight": "citadel/fenrisian-grey-layer" }
+      }
+    },
+    {
+      "id": "raven-guard", "name": "Raven Guard", "chapters": [ "Raven Guard" ],
+      "roles": {
+        "Armour": { "base": "citadel/abaddon-black-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/eshin-grey-layer", "highlight": "citadel/dawnstone-layer" },
+        "Trim": { "base": "citadel/leadbelcher-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/ironbreaker-layer", "highlight": "citadel/stormhost-silver-layer" },
+        "Weapon": { "base": "citadel/abaddon-black-base", "layer": "citadel/skavenblight-dinge-layer", "highlight": "citadel/dawnstone-layer" }
+      }
+    },
+    {
+      "id": "blood-angels", "name": "Blood Angels", "chapters": [ "Blood Angels" ],
+      "roles": {
+        "Armour": { "base": "citadel/mephiston-red-base", "shade": "citadel/carroburg-crimson-shade", "layer": "citadel/evil-sunz-scarlet-layer", "highlight": "citadel/wild-rider-red-layer" },
+        "Icon": { "base": "citadel/abaddon-black-base", "layer": "citadel/eshin-grey-layer", "highlight": "citadel/dawnstone-layer" },
+        "Lens": { "base": "citadel/warpstone-glow-layer", "shade": "citadel/biel-tan-green-shade", "layer": "citadel/moot-green-layer", "highlight": "citadel/skarsnik-green-layer" }
+      }
+    },
+    {
+      "id": "dark-angels", "name": "Dark Angels", "chapters": [ "Dark Angels" ],
+      "roles": {
+        "Armour": { "base": "citadel/caliban-green-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/warpstone-glow-layer", "highlight": "citadel/moot-green-layer" },
+        "Cloth": { "base": "citadel/rakarth-flesh-base", "shade": "citadel/seraphim-sepia-shade", "layer": "citadel/ushabti-bone-layer", "highlight": "citadel/screaming-skull-layer" }
+      }
+    },
+    {
+      "id": "space-wolves", "name": "Space Wolves", "chapters": [ "Space Wolves" ],
+      "roles": {
+        "Armour": { "base": "citadel/the-fang-base", "shade": "citadel/drakenhof-nightshade-shade", "layer": "citadel/russ-grey-layer", "highlight": "citadel/fenrisian-grey-layer" },
+        "Icon": { "base": "citadel/mephiston-red-base", "shade": "citadel/carroburg-crimson-shade", "layer": "citadel/evil-sunz-scarlet-layer" }
+      }
+    },
+    {
+      "id": "imperial-fists", "name": "Imperial Fists", "chapters": [ "Imperial Fists" ],
+      "roles": {
+        "Armour": { "base": "citadel/averland-sunset-base", "shade": "citadel/seraphim-sepia-shade", "layer": "citadel/yriel-yellow-layer", "highlight": "citadel/flash-gitz-yellow-layer" },
+        "Icon": { "base": "citadel/mephiston-red-base", "shade": "citadel/carroburg-crimson-shade", "layer": "citadel/evil-sunz-scarlet-layer", "highlight": "citadel/fire-dragon-bright-layer" },
+        "Lens": { "base": "citadel/warpstone-glow-layer", "shade": "citadel/biel-tan-green-shade", "layer": "citadel/moot-green-layer" }
+      }
+    },
+    {
+      "id": "iron-hands", "name": "Iron Hands", "chapters": [ "Iron Hands" ],
+      "roles": {
+        "Armour": { "base": "citadel/abaddon-black-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/eshin-grey-layer", "highlight": "citadel/dawnstone-layer" },
+        "Trim": { "base": "citadel/leadbelcher-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/ironbreaker-layer", "highlight": "citadel/stormhost-silver-layer" }
+      }
+    },
+    {
+      "id": "salamanders", "name": "Salamanders", "chapters": [ "Salamanders" ],
+      "roles": {
+        "Armour": { "base": "citadel/warpstone-glow-layer", "shade": "citadel/biel-tan-green-shade", "layer": "citadel/moot-green-layer", "highlight": "citadel/skarsnik-green-layer" },
+        "Skin": { "base": "citadel/abaddon-black-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/eshin-grey-layer", "highlight": "citadel/dawnstone-layer" },
+        "Icon": { "base": "citadel/abaddon-black-base", "layer": "citadel/eshin-grey-layer" }
+      }
+    },
+    {
+      "id": "white-scars", "name": "White Scars", "chapters": [ "White Scars" ],
+      "roles": {
+        "Armour": { "base": "citadel/corax-white-base", "shade": "citadel/apothecary-white-contrast", "highlight": "citadel/white-scar-layer" },
+        "Trim": { "base": "citadel/mephiston-red-base", "shade": "citadel/carroburg-crimson-shade", "layer": "citadel/evil-sunz-scarlet-layer" },
+        "Icon": { "base": "citadel/mephiston-red-base", "shade": "citadel/carroburg-crimson-shade", "layer": "citadel/evil-sunz-scarlet-layer" },
+        "Lens": { "base": "citadel/warpstone-glow-layer", "shade": "citadel/biel-tan-green-shade", "layer": "citadel/moot-green-layer" }
+      }
+    },
+    {
+      "id": "black-templars", "name": "Black Templars", "chapters": [ "Black Templars" ],
+      "roles": {
+        "Armour": { "base": "citadel/abaddon-black-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/eshin-grey-layer", "highlight": "citadel/dawnstone-layer" },
+        "Cloth": { "base": "citadel/corax-white-base", "shade": "citadel/apothecary-white-contrast", "highlight": "citadel/white-scar-layer" }
+      }
+    },
+    {
+      "id": "deathwatch", "name": "Deathwatch", "chapters": [ "Deathwatch" ],
+      "roles": {
+        "Armour": { "base": "citadel/abaddon-black-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/eshin-grey-layer", "highlight": "citadel/dawnstone-layer" },
+        "Trim": { "base": "citadel/leadbelcher-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/ironbreaker-layer", "highlight": "citadel/stormhost-silver-layer" }
+      }
+    },
+    {
+      "id": "adeptus-custodes", "name": "Adeptus Custodes", "chapters": [ "Adeptus Custodes", "Custodes" ],
+      "roles": {
+        "Armour": { "base": "citadel/retributor-armour-base", "shade": "citadel/reikland-fleshshade-shade", "layer": "citadel/auric-armour-gold-layer", "highlight": "citadel/liberator-gold-layer" },
+        "Cloth": { "base": "citadel/khorne-red-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/mephiston-red-base", "highlight": "citadel/evil-sunz-scarlet-layer" },
+        "Lens": { "base": "citadel/warpstone-glow-layer", "shade": "citadel/biel-tan-green-shade", "layer": "citadel/moot-green-layer" }
+      }
+    },
+    {
+      "id": "mars", "name": "Adeptus Mechanicus (Mars)", "chapters": [ "Adeptus Mechanicus", "Mechanicus" ],
+      "roles": {
+        "Armour": { "base": "citadel/leadbelcher-base", "shade": "citadel/nuln-oil-shade", "layer": "citadel/ironbreaker-layer", "highlight": "citadel/stormhost-silver-layer" },
+        "Cloth": { "base": "citadel/mephiston-red-base", "shade": "citadel/carroburg-crimson-shade", "layer": "citadel/evil-sunz-scarlet-layer", "highlight": "citadel/fire-dragon-bright-layer" }
+      }
+    }
+  ]
+}

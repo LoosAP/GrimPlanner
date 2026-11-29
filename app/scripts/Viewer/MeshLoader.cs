@@ -8,13 +8,23 @@ public sealed record PreparedMesh(Godot.Vector3[] Vertices, Godot.Vector3[] Norm
 {
     public int Triangles => Indices.Length / 3;
 
-    public ArrayMesh ToArrayMesh()
+    /// <param name="colors">Per-vertex colours (painted parts), or null.</param>
+    /// <param name="uv2">Per-vertex extra data for the paint shader (x = metal), or null.</param>
+    public ArrayMesh ToArrayMesh(Color[]? colors = null, Vector2[]? uv2 = null)
     {
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = Vertices;
         arrays[(int)Mesh.ArrayType.Normal] = Normals;
         arrays[(int)Mesh.ArrayType.Index] = Indices;
+        if (colors is not null)
+        {
+            arrays[(int)Mesh.ArrayType.Color] = colors;
+        }
+        if (uv2 is not null)
+        {
+            arrays[(int)Mesh.ArrayType.TexUV2] = uv2;
+        }
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
         return mesh;

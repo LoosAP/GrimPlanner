@@ -30,9 +30,14 @@ app/ (Godot)                                src/GrimPlanner.Core/
    ├─ BuilderScene  parts in 3D, picking     Kitbash/Build           part tree with transforms
    ├─ TransformGizmo move/rotate handles     Kitbash/SocketFinder    sockets from flat cut faces
    ├─ PartCache     loaded parts, sockets    Kitbash/KitLayout, BuildStarter  auto-assembly per loadout
-   └─ SpaceGodot    file space <-> Godot     Kitbash/KitbashStore    SQLite: sockets, builds
-                                             Kitbash/KitbashJson     .grimunit files
-                                             Mesh/ObjReader, ThreeMfReader, ThreeMfWriter, MeshFiles
+   └─ SpaceGodot    file space <-> Godot     Kitbash/KitbashStore    SQLite: sockets, builds, regions, schemes, paints
+  Painting/                                  Kitbash/KitbashJson     .grimunit files
+   ├─ PaintPanel    paint mode inspector     Mesh/ObjReader, ThreeMfReader, ThreeMfWriter, MeshFiles
+   ├─ PaintList     paints with swatches     Painting/Paint, PaintCatalog  bundled + user paints
+   ├─ SchemeDialogs scheme editor, own paint Painting/ChapterScheme  role → base/shade/layer/highlight
+   └─ PaintShader   vertex colours + decals  Painting/RegionFinder   regions from creases, role guesses
+                                             Painting/Painter, VertexGrid  colours per vertex, nearest vertex
+                                             Painting/PaintGuide     what to paint how
 ```
 
 ## Flows
@@ -88,13 +93,27 @@ only.
 the configured size; plates sit side by side in one file. `ThreeMfReader` checks sizes and expands
 components only after counting the triangles they would produce.
 
+**Painting.** Paint lives on each part's working mesh (the reduced copy the builder clicks on).
+`RegionFinder` joins faces across edges bent less than 35° and splits at creases, then merges regions smaller
+than 0.4 % of the part into the neighbour they share the longest border with (at most 96 regions). Regions
+and their roles are saved per part key, like sockets. `Painter` gives every working vertex a paint: a brush
+stroke, else a region fill, else (with auto on) the scheme's base coat for the region's role. The display
+mesh is reduced differently, so each display vertex takes the paint of the nearest working vertex
+(`VertexGrid`, computed once per part file). The paint shader reads linear vertex colours and a metal flag
+from UV2, and projects up to four decal images along their normal with plain uniforms (the Compatibility
+renderer has no decal nodes). The bundled paints come from the MIT-licensed miniature-paints lists
+(`scripts/import_paints.py`); chapter schemes are `Painting/schemes.json`, where each chapter lists only what
+differs from the default scheme.
+
 ## Testing
 
 - `tests/GrimPlanner.Core.Tests`: unit tests for all Core logic, with generated STL files.
 - `godot --headless --path app -- --smoke-test`: builds a temporary library, scans, searches, loads a mesh
-  into Godot, starts and snaps a build, saves and reloads it through SQLite, exports a 3MF and checks both
+  into Godot, starts and snaps a build, saves and reloads it through SQLite, exports a 3MF, paints the build
+  from its chapter scheme (bundled paints and schemes, regions, the paint shader) and checks both
   translations. CI runs it on all three operating systems and again with the exported Linux build.
 - `godot --path app -- --capture shot.png 4000 --select 2`: starts the app on the configured library,
   selects a result, saves a screenshot and quits. With `--build-model "Name"` it opens that model in the
-  builder, and `--add-part "Part"` then adds a part of the model. A developer aid for checking the UI
+  builder, and `--add-part "Part"` then adds a part of the model; `--paint` opens paint mode and
+  `--paint-demo` then clicks a region, fills one and brushes a stroke. A developer aid for checking the UI
   without clicking.

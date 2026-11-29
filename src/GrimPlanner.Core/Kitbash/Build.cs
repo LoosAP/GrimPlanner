@@ -19,6 +19,8 @@ public sealed class BuildNode
     /// <summary>The parent socket this node is snapped to, if any (otherwise placed freely).</summary>
     public SocketRef? Attachment { get; set; }
     public Matrix4x4 LocalTransform { get; set; } = Matrix4x4.Identity;
+    /// <summary>How this part is painted; null means auto-painted from the build's scheme.</summary>
+    public Painting.NodePaint? Paint { get; set; }
 }
 
 /// <summary>Which sockets a snapped node uses, and the turn around the joint.</summary>
@@ -34,6 +36,8 @@ public sealed class Build
     public bool IsPreset { get; set; }
     public DateTime ModifiedUtc { get; set; } = DateTime.UtcNow;
     public List<BuildNode> Nodes { get; init; } = new();
+    /// <summary>Chapter scheme the build is painted with; null picks one from the model's chapter.</summary>
+    public string? SchemeId { get; set; }
 
     [JsonIgnore]
     public BuildNode? Root => Nodes.FirstOrDefault(n => n.ParentId is null);
@@ -179,5 +183,6 @@ public sealed class Build
         return world * parentInverse;
     }
 
-    private void Touch() => ModifiedUtc = DateTime.UtcNow;
+    /// <summary>Marks the build changed (painting edits nodes directly).</summary>
+    public void Touch() => ModifiedUtc = DateTime.UtcNow;
 }

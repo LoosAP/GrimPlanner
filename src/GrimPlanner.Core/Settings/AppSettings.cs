@@ -32,6 +32,8 @@ public sealed class AppSettings
     public int ThumbnailCacheMegabytes { get; set; } = 512;
     /// <summary>The Builder (assembly) feature; switched off it disappears from the interface.</summary>
     public bool BuilderEnabled { get; set; } = true;
+    /// <summary>Painting inside the builder (schemes, regions, brush, decals); needs the builder.</summary>
+    public bool PaintingEnabled { get; set; } = true;
     /// <summary>Printer plate size for 3MF export, in millimetres.</summary>
     public int PlateWidthMm { get; set; } = 256;
     public int PlateDepthMm { get; set; } = 256;

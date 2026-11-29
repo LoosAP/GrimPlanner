@@ -14,6 +14,7 @@ public partial class SettingsDialog : ConfirmationDialog
     private OptionButton _language = null!;
     private SpinBox _cacheMegabytes = null!;
     private CheckBox _builderEnabled = null!;
+    private CheckBox _paintingEnabled = null!;
     private SpinBox _plateWidth = null!;
     private SpinBox _plateDepth = null!;
     private FileDialog _folderDialog = null!;
@@ -67,6 +68,9 @@ public partial class SettingsDialog : ConfirmationDialog
         form.AddChild(Heading("settings.features"));
         _builderEnabled = new CheckBox { Text = Localization.T("settings.builder") };
         form.AddChild(_builderEnabled);
+        _paintingEnabled = new CheckBox { Text = Localization.T("settings.painting") };
+        form.AddChild(_paintingEnabled);
+        _builderEnabled.Toggled += on => _paintingEnabled.Disabled = !on; // painting lives in the builder
         form.AddChild(Row("settings.plate_width", _plateWidth = new SpinBox { MinValue = 50, MaxValue = 2000, Step = 1, Suffix = "mm" }));
         form.AddChild(Row("settings.plate_depth", _plateDepth = new SpinBox { MinValue = 50, MaxValue = 2000, Step = 1, Suffix = "mm" }));
 
@@ -93,6 +97,7 @@ public partial class SettingsDialog : ConfirmationDialog
             _draft.Language = Localization.Languages[Math.Max(0, _language.Selected)];
             _draft.ThumbnailCacheMegabytes = (int)_cacheMegabytes.Value;
             _draft.BuilderEnabled = _builderEnabled.ButtonPressed;
+            _draft.PaintingEnabled = _paintingEnabled.ButtonPressed;
             _draft.PlateWidthMm = (int)_plateWidth.Value;
             _draft.PlateDepthMm = (int)_plateDepth.Value;
             _draft.Normalize();
@@ -109,6 +114,8 @@ public partial class SettingsDialog : ConfirmationDialog
         _language.Select(Math.Max(0, Array.IndexOf(Localization.Languages, _draft.Language)));
         _cacheMegabytes.Value = _draft.ThumbnailCacheMegabytes;
         _builderEnabled.ButtonPressed = _draft.BuilderEnabled;
+        _paintingEnabled.ButtonPressed = _draft.PaintingEnabled;
+        _paintingEnabled.Disabled = !_draft.BuilderEnabled;
         _plateWidth.Value = _draft.PlateWidthMm;
         _plateDepth.Value = _draft.PlateDepthMm;
         PopupCentered();

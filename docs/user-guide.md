@@ -51,6 +51,39 @@ Press **Build** on a model, or switch to the **Builder** tab.
   folders; on import (and when a saved build's files have moved) parts are found again in your library by
   their content, even if they were renamed or moved. Parts that aren't in your library are left out.
 
+## Painting
+
+In the builder, switch the drop-down left of the build name from **Assemble** to **Paint**.
+
+- **Paint scheme:** the chapter palette the build is painted with. A model in a chapter folder (for example
+  `Space Marines/Ultramarines`) gets that chapter's scheme; other models get the grey scheme. **Edit scheme…**
+  opens the palette: per role a base coat, shade, layer and highlight. Changing a built-in scheme saves your
+  own copy. Fill in **Chapters** to have the copy picked automatically for those library chapters.
+- **Regions:** every part is split into regions along its creases (the grooves between plates, the edge of a
+  trim band). Each region has a role, guessed from the part type and its shape: the biggest region takes the
+  part's main role (armour, weapon casing, base), thin bands become trim, small round spots on a helmet's
+  front become lenses, the badge on a pauldron becomes its icon. With the **Regions** tool, click a region of
+  the selected part and pick its **Role**; roles are saved for that part file and apply in every build.
+  **Find regions again** starts over from the guesses.
+- **Fill** paints the clicked region with the chosen paint; **Brush** paints under the cursor (radius in mm);
+  **Eraser** removes brush paint. Hand-picked paint always beats the scheme. Swapping a part drops its fills,
+  brush paint and decals (they were placed on the old part), but keeps whether it is auto-painted.
+- **Auto-paint this part:** switched off, the part keeps only what you filled or brushed.
+  **Clear part paint** removes everything set by hand on the part.
+- **Paint:** search the built-in paints by name, range or code, filter by brand; the scheme's paints are at
+  the top. **Add own paint…** adds one with your own name, brand and colour.
+- **Decals:** **Load image…** (PNG, JPEG or WebP), then click the selected part where the image should go.
+  It is projected along the surface (for example a chapter badge on a plain pauldron). Up to four per part.
+- **Painting guide:** for the whole build, which paints to use per role (and which by hand), and on which parts.
+- Paint is saved with the build. **Export unit** carries the scheme, your own paints used and the region roles;
+  decal images stay on your computer. A scheme that comes with an imported unit paints that build, but is
+  never picked automatically for your own chapters. A unit file over 8 MB (very heavy brush work) is not
+  written, because import would refuse it.
+- Imported decal images are kept in the app's `decals` folder; removing a decal does not delete the image.
+
+The preview shows each region's base coat. Metal paints are shaded as metal; shades and highlights appear only
+in the guide.
+
 ## Settings
 
 | Setting | Effect |
@@ -61,9 +94,11 @@ Press **Build** on a model, or switch to the **Builder** tab.
 | Language | English or Hungarian. |
 | Thumbnail cache limit | Disk space for thumbnails; oldest ones are removed first. |
 | Builder | Switches the assembly feature on or off; off, its tab and buttons disappear. |
+| Painting | Switches paint mode in the builder on or off. |
 | Printer plate width / depth | Plate size used by 3MF export. |
 
-Settings, the thumbnail cache, the builder database (`kitbash.db`) and an optional `layout.json` are kept in
-the app's data folder
+Settings, the thumbnail cache, the builder database (`kitbash.db`: sockets, builds, region roles, your
+schemes and paints), imported decal images (`decals/`) and an optional `layout.json` are kept in the app's
+data folder
 (`%APPDATA%\GrimPlanner` on Windows, `~/.local/share/GrimPlanner` on Linux,
 `~/Library/Application Support/GrimPlanner` on macOS).

@@ -4,6 +4,7 @@ using GrimPlanner.App.Viewer;
 using GrimPlanner.Core.Kitbash;
 using GrimPlanner.Core.Library;
 using GrimPlanner.Core.Mesh;
+using GrimPlanner.Core.Painting;
 using GrimPlanner.Core.Search;
 using Godot;
 
@@ -12,7 +13,8 @@ namespace GrimPlanner.App;
 /// <summary>
 /// Headless end-to-end check used by CI on every OS: builds a tiny library in a temp folder,
 /// scans it, searches it, loads a mesh into a Godot ArrayMesh, starts a build, saves and reloads
-/// it through SQLite (proving the native library ships with the export), exports a 3MF and
+/// it through SQLite (proving the native library ships with the export), exports a 3MF, paints the
+/// build from a chapter scheme (bundled paint and scheme data, regions, the paint shader) and
 /// checks the translations.
 /// Run: godot --headless --path app -- --smoke-test   (exit code 0 = passed)
 /// </summary>
@@ -53,6 +55,25 @@ public static class SmokeTest
                 store.SaveBuild(build);
                 var loaded = store.GetBuild(build.Id);
                 Check(loaded?.Nodes.Count == 2 && store.GetSockets(swordNode.PartKey)?.Count == 1, "kitbash store round trip");
+
+                // painting: bundled catalogue and schemes, regions of a real part, a fill, colours on the mesh
+                var paints = PaintCatalog.WithBuiltIn(store.ListPaints());
+                Check(paints.All.Count > 3000 && paints.Find("citadel/macragge-blue-base") is not null, "paint catalogue");
+                var scheme = SchemeLibrary.ForTags(SchemeLibrary.BuiltIn, model.Tags.Values);
+                Check(scheme.Id == "raven-guard", $"chapter scheme for Raven Guard, got {scheme.Id}");
+                var working = MeshFiles.Read(sword);
+                var regions = RegionFinder.Find(working, PartType.Weapon);
+                store.SaveRegions(swordNode.PartKey, sword, regions.WithRole(0, RegionRole.Metal));
+                Check(store.GetRegions(swordNode.PartKey)?.Regions[0].Role == RegionRole.Metal, "regions round trip");
+                swordNode.Paint = new NodePaint { Regions = { [0] = "citadel/mephiston-red-base" } };
+                var colours = Painter.Colorize(regions, swordNode.Paint, scheme, paints);
+                Check(colours.All(c => c.PaintId is not null), "every vertex painted");
+                var map = Painter.MapToWorking(new VertexGrid(working.Vertices), prepared.Vertices.Select(SpaceGodot.ToFileSpace).ToArray());
+                var painted = prepared.ToArrayMesh(map.Select(w => new Color(colours[w].Color.X, colours[w].Color.Y, colours[w].Color.Z)).ToArray(),
+                    map.Select(_ => Vector2.Zero).ToArray());
+                var material = GrimPlanner.App.Painting.PaintShader.Material();
+                Check(painted.GetSurfaceCount() == 1 && material.Shader.Code.Contains("decal_u"), "painted mesh and shader");
+                Check(PaintGuide.For(build, _ => regions, scheme).Count > 0, "painting guide");
             }
             var plate = System.IO.Path.Combine(root, "plate.3mf");
             var layout = ThreeMfWriter.Write(plate, build.Nodes.Select(n => (n.Name, MeshFiles.Read(n.FilePath))).ToList());

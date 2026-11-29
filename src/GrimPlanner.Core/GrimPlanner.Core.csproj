@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Library\default-layout.json" LogicalName="GrimPlanner.Core.default-layout.json" />
+    <EmbeddedResource Include="Painting\paints.json" LogicalName="GrimPlanner.Core.paints.json" />
+    <EmbeddedResource Include="Painting\schemes.json" LogicalName="GrimPlanner.Core.schemes.json" />
   </ItemGroup>
 
   <ItemGroup>

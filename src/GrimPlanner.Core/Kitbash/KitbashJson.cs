@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GrimPlanner.Core.Painting;
 
 namespace GrimPlanner.Core.Kitbash;
 
@@ -36,20 +37,36 @@ public static class KitbashJson
         public int Version { get; set; } = UnitVersion;
         public required Build Build { get; set; }
         public Dictionary<string, List<Socket>> Sockets { get; set; } = new();
+        /// <summary>The build's paint scheme, so the receiver sees the same colours.</summary>
+        public ChapterScheme? Scheme { get; set; }
+        /// <summary>User paints the build uses (built-in ones are known on every machine).</summary>
+        public List<Paint> Paints { get; set; } = new();
+        /// <summary>Region roles per part key; the receiver finds the same regions and applies these.</summary>
+        public Dictionary<string, List<RegionRole>> Roles { get; set; } = new();
     }
+
+    public const int MaxUnitPaints = 500;
 
     /// <summary>
     /// Writes a shareable unit. Part files are recorded by file name only: the receiver finds them in
     /// their own library by content, and the sender's folder layout and user name stay private.
     /// </summary>
-    public static string WriteUnit(Build build, IReadOnlyDictionary<string, IReadOnlyList<Socket>> sockets)
+    public static string WriteUnit(Build build, IReadOnlyDictionary<string, IReadOnlyList<Socket>> sockets,
+        ChapterScheme? scheme = null, IEnumerable<Paint>? customPaints = null, IReadOnlyDictionary<string, PartRegions>? regions = null)
     {
         var copy = Read<Build>(Write(build));
         foreach (var node in copy.Nodes)
         {
             node.FilePath = Path.GetFileName(node.FilePath);
         }
-        return Write(new UnitFile { Build = copy, Sockets = sockets.ToDictionary(kv => kv.Key, kv => kv.Value.ToList()) });
+        return Write(new UnitFile
+        {
+            Build = copy,
+            Sockets = sockets.ToDictionary(kv => kv.Key, kv => kv.Value.ToList()),
+            Scheme = scheme,
+            Paints = customPaints?.Where(p => p.IsCustom).ToList() ?? new List<Paint>(),
+            Roles = regions?.ToDictionary(kv => kv.Key, kv => kv.Value.Regions.Select(r => r.Role).ToList()) ?? new Dictionary<string, List<RegionRole>>(),
+        });
     }
 
     /// <summary>Reads a .grimunit file; refuses other formats and newer versions instead of guessing.</summary>
@@ -116,6 +133,29 @@ public static class KitbashJson
         if (unit.Sockets.Values.Any(list => list is null || list.Any(s => s is null)))
         {
             throw new FormatException("unit file has an empty socket list");
+        }
+        CheckPaint(unit);
+    }
+
+    /// <summary>Paint data in a unit file is untrusted too: bounded sizes, valid ids, no paths.</summary>
+    private static void CheckPaint(UnitFile unit)
+    {
+        unit.Paints ??= new List<Paint>();
+        unit.Roles ??= new Dictionary<string, List<RegionRole>>();
+        foreach (var node in unit.Build.Nodes)
+        {
+            node.Paint?.Validate();
+        }
+        unit.Scheme?.Validate();
+        if (unit.Paints.Count > MaxUnitPaints || unit.Paints.Any(p => !Paint.IsValidCustom(p)))
+        {
+            throw new FormatException("unit file has a bad paint");
+        }
+        unit.Paints = unit.Paints.Select(p => p.Normalized()).ToList();
+        if (unit.Roles.Count > MaxUnitParts
+            || unit.Roles.Values.Any(list => list is null || list.Count > PartRegions.MaxRegions || list.Any(r => !Enum.IsDefined(r))))
+        {
+            throw new FormatException("unit file has bad region roles");
         }
     }
 
