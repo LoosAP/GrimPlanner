@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: "4.7.2"
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  test:
+    name: Unit tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Test GrimPlanner.Core
+        run: dotnet test tests/GrimPlanner.Core.Tests -c Release
+
+  smoke:
+    name: Godot smoke test (${{ matrix.os }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            archive: Godot_v4.7.2-stable_mono_linux_x86_64.zip
+            binary: Godot_v4.7.2-stable_mono_linux_x86_64/Godot_v4.7.2-stable_mono_linux.x86_64
+          - os: windows-latest
+            archive: Godot_v4.7.2-stable_mono_win64.zip
+            binary: Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_console.exe
+          - os: macos-latest
+            archive: Godot_v4.7.2-stable_mono_macos.universal.zip
+            binary: Godot_mono.app/Contents/MacOS/Godot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Download Godot
+        shell: bash
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/${{ matrix.archive }}"
+          mkdir -p "$RUNNER_TEMP/godot"
+          unzip -q godot.zip -d "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot/${{ matrix.binary }}" || true
+      - name: Build C#
+        run: dotnet build app/GrimPlanner.csproj -c Debug
+      - name: Import and run smoke test
+        shell: bash
+        run: |
+          GODOT="$RUNNER_TEMP/godot/${{ matrix.binary }}"
+          "$GODOT" --headless --path app --import
+          "$GODOT" --headless --path app -- --smoke-test
+
+  export:
+    name: Export builds
+    needs: smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Cache export templates
+        id: templates
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/4.7.2.stable.mono
+          key: godot-templates-mono-4.7.2
+      - name: Download Godot and export templates
+        shell: bash
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64.zip"
+          unzip -q godot.zip -d "$RUNNER_TEMP/godot"
+          if [ "${{ steps.templates.outputs.cache-hit }}" != "true" ]; then
+            curl -fsSL -o templates.tpz "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_mono_export_templates.tpz"
+            unzip -q templates.tpz -d "$RUNNER_TEMP/templates"
+            mkdir -p ~/.local/share/godot/export_templates/4.7.2.stable.mono
+            mv "$RUNNER_TEMP"/templates/templates/* ~/.local/share/godot/export_templates/4.7.2.stable.mono/
+          fi
+      - name: Build C#
+        run: dotnet build app/GrimPlanner.csproj -c Release
+      - name: Export Windows, Linux and macOS
+        shell: bash
+        run: |
+          GODOT="$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64"
+          "$GODOT" --headless --path app --import
+          mkdir -p build/windows build/linux build/macos
+          "$GODOT" --headless --path app --export-release "Windows Desktop" ../build/windows/GrimPlanner.exe
+          "$GODOT" --headless --path app --export-release "Linux" ../build/linux/GrimPlanner.x86_64
+          "$GODOT" --headless --path app --export-release "macOS" ../build/macos/GrimPlanner.zip
+          cp LICENSE.md THIRD_PARTY_NOTICES.md build/windows/
+          cp LICENSE.md THIRD_PARTY_NOTICES.md build/linux/
+          (cd build/macos && cp ../../LICENSE.md ../../THIRD_PARTY_NOTICES.md . && zip -q GrimPlanner.zip LICENSE.md THIRD_PARTY_NOTICES.md && rm LICENSE.md THIRD_PARTY_NOTICES.md)
+          # artifacts drop the executable bit; a tarball keeps it
+          tar -czf build/GrimPlanner-linux-x86_64.tar.gz -C build linux
+          ls -R build | head -50
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GrimPlanner-windows
+          path: build/windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GrimPlanner-linux
+          path: build/GrimPlanner-linux-x86_64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GrimPlanner-macos
+          path: build/macos

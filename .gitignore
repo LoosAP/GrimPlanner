@@ -1,0 +1,24 @@
+# Godot
+.godot/
+app/android/
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.idea/
+*.DotSettings.user
+TestResults/
+
+# Exports
+build/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local tool state
+.claude/validation-ok

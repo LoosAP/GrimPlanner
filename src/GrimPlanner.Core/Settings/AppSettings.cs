@@ -1,0 +1,99 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace GrimPlanner.Core.Settings;
+
+/// <summary>How detailed 3D previews are. Auto picks Full on dedicated GPUs and Reduced otherwise.</summary>
+public enum PreviewQuality
+{
+    Auto,
+    Reduced,
+    Full,
+}
+
+/// <summary>User settings, stored as JSON in the app's user data folder.</summary>
+public sealed class AppSettings
+{
+    public const int CurrentVersion = 1;
+
+    public int Version { get; set; } = CurrentVersion;
+    public List<string> LibraryRoots { get; set; } = new();
+    public PreviewQuality Quality { get; set; } = PreviewQuality.Auto;
+    /// <summary>Triangle budget of a reduced preview mesh.</summary>
+    public int ReducedTriangles { get; set; } = 120_000;
+    /// <summary>Triangle budget used when rendering thumbnails (always reduced: they are tiny).</summary>
+    public int ThumbnailTriangles { get; set; } = 40_000;
+    public int ThumbnailSize { get; set; } = 160;
+    /// <summary>Files bigger than this get no rendered thumbnail (reading them takes seconds).</summary>
+    public int ThumbnailMaxFileMegabytes { get; set; } = 300;
+    /// <summary>UI language code ("en", "hu").</summary>
+    public string Language { get; set; } = "en";
+    /// <summary>Thumbnail cache limit in megabytes; oldest files are removed first.</summary>
+    public int ThumbnailCacheMegabytes { get; set; } = 512;
+
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+
+    public string ToJson() => JsonSerializer.Serialize(this, Options);
+
+    /// <summary>Reads settings; a missing, empty or broken file gives the defaults.</summary>
+    public static AppSettings FromJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return new AppSettings();
+        }
+        try
+        {
+            var settings = JsonSerializer.Deserialize<AppSettings>(json, Options) ?? new AppSettings();
+            settings.Normalize();
+            return settings;
+        }
+        catch (JsonException)
+        {
+            return new AppSettings();
+        }
+    }
+
+    public static AppSettings Load(string path)
+    {
+        try
+        {
+            return FromJson(File.Exists(path) ? File.ReadAllText(path) : null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new AppSettings();
+        }
+    }
+
+    public void Save(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, ToJson());
+        File.Move(temp, path, overwrite: true);
+    }
+
+    /// <summary>Keeps values in sensible ranges after loading a hand-edited file.</summary>
+    public void Normalize()
+    {
+        LibraryRoots ??= new();
+        Language ??= "en";
+        LibraryRoots = LibraryRoots.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        ReducedTriangles = Math.Clamp(ReducedTriangles, 5_000, 5_000_000);
+        ThumbnailTriangles = Math.Clamp(ThumbnailTriangles, 2_000, 500_000);
+        ThumbnailSize = Math.Clamp(ThumbnailSize, 64, 512);
+        ThumbnailMaxFileMegabytes = Math.Clamp(ThumbnailMaxFileMegabytes, 1, 100_000);
+        ThumbnailCacheMegabytes = Math.Clamp(ThumbnailCacheMegabytes, 32, 100_000);
+        if (Language is not ("en" or "hu"))
+        {
+            Language = "en";
+        }
+        Version = CurrentVersion;
+    }
+}

@@ -1,0 +1,145 @@
+using GrimPlanner.App.Services;
+using GrimPlanner.Core.Library;
+using Godot;
+
+namespace GrimPlanner.App.Ui;
+
+/// <summary>What is selected: its tags, its parts (for a model) and the versions of the chosen part.</summary>
+public partial class DetailsPanel : VBoxContainer
+{
+    private Label _title = null!;
+    private Label _meta = null!;
+    private Label _size = null!;
+    private Button _showInFolder = null!;
+    private Label _partsHeading = null!;
+    private ItemList _parts = null!;
+    private OptionButton _versions = null!;
+    private ModelEntry? _model;
+    private PartEntry? _part;
+
+    /// <summary>A file to preview was chosen (a part, or another version of it).</summary>
+    public event Action<string?>? FileChosen;
+
+    public override void _Ready()
+    {
+        AddThemeConstantOverride("separation", 6);
+        CustomMinimumSize = new Vector2(320, 0);
+
+        _title = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _title.AddThemeFontSizeOverride("font_size", 19);
+        _meta = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _meta.AddThemeColorOverride("font_color", AppTheme.Muted);
+        _size = new Label();
+        _size.AddThemeColorOverride("font_color", AppTheme.Muted);
+        _showInFolder = new Button { Text = Localization.T("details.show_in_folder"), SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        _showInFolder.Pressed += ShowInFolder;
+
+        _partsHeading = new Label();
+        _parts = new ItemList { CustomMinimumSize = new Vector2(0, 150), SizeFlagsVertical = SizeFlags.ExpandFill, SelectMode = ItemList.SelectModeEnum.Single };
+        _parts.ItemSelected += index => ChoosePart(_model!.Parts[(int)index]);
+
+        var versionsRow = new HBoxContainer();
+        versionsRow.AddChild(new Label { Text = Localization.T("details.versions") });
+        _versions = new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _versions.ItemSelected += index => FileChosen?.Invoke(_part?.Files[(int)index].Path);
+        versionsRow.AddChild(_versions);
+
+        foreach (var control in new Control[] { _title, _meta, _size, _showInFolder, new HSeparator(), _partsHeading, _parts, versionsRow })
+        {
+            AddChild(control);
+        }
+        ShowNothing();
+    }
+
+    public void ShowNothing()
+    {
+        _model = null;
+        _part = null;
+        _title.Text = Localization.T("details.none");
+        _meta.Text = _size.Text = _partsHeading.Text = string.Empty;
+        _parts.Clear();
+        _versions.Clear();
+        _showInFolder.Disabled = true;
+        _versions.Disabled = true;
+        FileChosen?.Invoke(null);
+    }
+
+    public void ShowModel(ModelEntry model) => Show(model, model.MainPart);
+
+    /// <summary>A bit chosen from the bit search: show it in the context of its model.</summary>
+    public void ShowPart(PartEntry part) => Show(part.Model, part);
+
+    private void Show(ModelEntry model, PartEntry? focus)
+    {
+        _model = model;
+        _title.Text = model.Name;
+        _meta.Text = Describe(model);
+        var files = model.Parts.Sum(p => p.Files.Count);
+        _size.Text = Localization.T("details.size", files, FormatBytes(model.TotalBytes))
+                     + (model.Attachments.Count > 0 ? "\n" + Localization.T("details.attachments", model.Attachments.Count) : string.Empty);
+        _showInFolder.Disabled = false;
+        _partsHeading.Text = Localization.T("details.parts", model.Parts.Count);
+        _parts.Clear();
+        foreach (var part in model.Parts)
+        {
+            var index = _parts.AddItem($"{Localization.T("part." + part.Type)}  ·  {part.Name}");
+            _parts.SetItemTooltip(index, string.IsNullOrEmpty(part.SubFolder) ? part.Name : $"{part.SubFolder}/{part.Name}");
+        }
+        if (focus is not null)
+        {
+            _parts.Select(model.Parts.ToList().IndexOf(focus));
+            _parts.EnsureCurrentIsVisible();
+            ChoosePart(focus);
+        }
+        else
+        {
+            _part = null;
+            _versions.Clear();
+            FileChosen?.Invoke(null);
+        }
+    }
+
+    private void ChoosePart(PartEntry part)
+    {
+        _part = part;
+        _versions.Clear();
+        foreach (var file in part.Files)
+        {
+            _versions.AddItem($"{Localization.T("variant." + file.Kind)} · {System.IO.Path.GetFileName(file.Path)}");
+        }
+        _versions.Disabled = part.Files.Count < 2;
+        var preferred = part.Files.ToList().IndexOf(part.PreferredFile);
+        _versions.Select(preferred);
+        FileChosen?.Invoke(part.PreferredFile.Path);
+    }
+
+    private void ShowInFolder()
+    {
+        var target = _part?.PreferredFile.Path ?? _model?.FullPath;
+        if (target is not null)
+        {
+            OS.ShellShowInFileManager(target);
+        }
+    }
+
+    private static string Describe(ModelEntry model)
+    {
+        var bits = new List<string> { Localization.T("section." + model.Section) };
+        foreach (var key in new[] { TagKeys.Faction, TagKeys.Chapter, TagKeys.Category })
+        {
+            if (model.Tag(key) is { Length: > 0 } value && !bits.Contains(value))
+            {
+                bits.Add(value);
+            }
+        }
+        return string.Join("  ·  ", bits);
+    }
+
+    public static string FormatBytes(long bytes) => bytes switch
+    {
+        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.0} GB",
+        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.0} MB",
+        >= 1L << 10 => $"{bytes / (double)(1L << 10):0} KB",
+        _ => $"{bytes} B",
+    };
+}

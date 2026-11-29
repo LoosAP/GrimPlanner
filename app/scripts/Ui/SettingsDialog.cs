@@ -1,0 +1,137 @@
+using GrimPlanner.App.Services;
+using GrimPlanner.Core.Settings;
+using Godot;
+
+namespace GrimPlanner.App.Ui;
+
+/// <summary>Library folders, preview detail, language and cache size. Works on a copy until OK.</summary>
+public partial class SettingsDialog : ConfirmationDialog
+{
+    private AppSettings _draft = new();
+    private ItemList _roots = null!;
+    private OptionButton _quality = null!;
+    private SpinBox _reducedTriangles = null!;
+    private OptionButton _language = null!;
+    private SpinBox _cacheMegabytes = null!;
+    private FileDialog _folderDialog = null!;
+
+    /// <summary>OK was pressed; carries the edited settings.</summary>
+    public event Action<AppSettings>? Applied;
+    public event Action? ClearCacheRequested;
+
+    public override void _Ready()
+    {
+        Title = Localization.T("settings.title");
+        MinSize = new Vector2I(560, 460);
+        Exclusive = true;
+
+        var form = new VBoxContainer();
+        form.AddThemeConstantOverride("separation", 8);
+        AddChild(form);
+
+        form.AddChild(Heading("settings.libraries"));
+        _roots = new ItemList { CustomMinimumSize = new Vector2(0, 110), SelectMode = ItemList.SelectModeEnum.Single };
+        form.AddChild(_roots);
+        var rootButtons = new HBoxContainer();
+        var add = new Button { Text = Localization.T("settings.add") };
+        add.Pressed += () => _folderDialog.PopupCentered(new Vector2I(800, 560));
+        var remove = new Button { Text = Localization.T("settings.remove") };
+        remove.Pressed += RemoveSelectedRoot;
+        rootButtons.AddChild(add);
+        rootButtons.AddChild(remove);
+        form.AddChild(rootButtons);
+
+        form.AddChild(Heading("settings.quality"));
+        _quality = new OptionButton();
+        _quality.AddItem(Localization.T("settings.quality.auto"), (int)PreviewQuality.Auto);
+        _quality.AddItem(Localization.T("settings.quality.reduced"), (int)PreviewQuality.Reduced);
+        _quality.AddItem(Localization.T("settings.quality.full"), (int)PreviewQuality.Full);
+        form.AddChild(_quality);
+        form.AddChild(Row("settings.reduced_triangles", _reducedTriangles = new SpinBox { MinValue = 5_000, MaxValue = 5_000_000, Step = 5_000 }));
+
+        _language = new OptionButton();
+        foreach (var code in Localization.Languages)
+        {
+            _language.AddItem(Localization.T("language." + code));
+        }
+        form.AddChild(Row("settings.language", _language));
+
+        form.AddChild(Row("settings.cache", _cacheMegabytes = new SpinBox { MinValue = 32, MaxValue = 100_000, Step = 32 }));
+        var clear = new Button { Text = Localization.T("settings.clear_cache"), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
+        clear.Pressed += () => ClearCacheRequested?.Invoke();
+        form.AddChild(clear);
+
+        _folderDialog = new FileDialog
+        {
+            FileMode = FileDialog.FileModeEnum.OpenDir,
+            Access = FileDialog.AccessEnum.Filesystem,
+            UseNativeDialog = true,
+        };
+        _folderDialog.DirSelected += dir =>
+        {
+            if (!_draft.LibraryRoots.Contains(dir, StringComparer.OrdinalIgnoreCase))
+            {
+                _draft.LibraryRoots.Add(dir);
+                FillRoots();
+            }
+        };
+        AddChild(_folderDialog);
+
+        Confirmed += () =>
+        {
+            _draft.Quality = (PreviewQuality)_quality.GetSelectedId();
+            _draft.ReducedTriangles = (int)_reducedTriangles.Value;
+            _draft.Language = Localization.Languages[Math.Max(0, _language.Selected)];
+            _draft.ThumbnailCacheMegabytes = (int)_cacheMegabytes.Value;
+            _draft.Normalize();
+            Applied?.Invoke(_draft);
+        };
+    }
+
+    public void Open(AppSettings current)
+    {
+        _draft = AppSettings.FromJson(current.ToJson());
+        FillRoots();
+        _quality.Select(_quality.GetItemIndex((int)_draft.Quality));
+        _reducedTriangles.Value = _draft.ReducedTriangles;
+        _language.Select(Math.Max(0, Array.IndexOf(Localization.Languages, _draft.Language)));
+        _cacheMegabytes.Value = _draft.ThumbnailCacheMegabytes;
+        PopupCentered();
+    }
+
+    private void FillRoots()
+    {
+        _roots.Clear();
+        foreach (var root in _draft.LibraryRoots)
+        {
+            _roots.AddItem(root);
+        }
+    }
+
+    private void RemoveSelectedRoot()
+    {
+        var selected = _roots.GetSelectedItems();
+        if (selected.Length == 0)
+        {
+            return;
+        }
+        _draft.LibraryRoots.RemoveAt(selected[0]);
+        FillRoots();
+    }
+
+    private static Label Heading(string key)
+    {
+        var label = new Label { Text = Localization.T(key) };
+        label.AddThemeColorOverride("font_color", AppTheme.Muted);
+        return label;
+    }
+
+    private static HBoxContainer Row(string key, Control field)
+    {
+        var row = new HBoxContainer();
+        row.AddChild(new Label { Text = Localization.T(key), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+        field.CustomMinimumSize = new Vector2(180, 0);
+        row.AddChild(field);
+        return row;
+    }
+}

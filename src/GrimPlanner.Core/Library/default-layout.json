@@ -1,0 +1,39 @@
+{
+  "_comment": "Maps library folders to tags. Rules are tried top to bottom; the first match wins. See docs/library-conventions.md.",
+  "lists": {
+    "chapterCategory": [
+      "Characters", "Legion Consuls", "Squads & Kits", "Torsos, Legs & Pauldrons", "Heads", "Weapons",
+      "Backpacks", "Vehicles", "Decoration", "Successors"
+    ],
+    "universalCategory": [
+      "Weapons & Shields", "Vehicle Weapons", "Backpacks", "Heads", "Legs & Torsos", "Hands & Arms",
+      "Bases & Bits", "Models", "Vehicles & Walkers"
+    ]
+  },
+  "rules": [
+    {
+      "pattern": "{faction}/{chapter}/Named Characters/{character}/{variant}",
+      "tags": { "section": "named" }
+    },
+    {
+      "pattern": "{faction}/Universal/{category:universalCategory}/{model}",
+      "tags": { "section": "universal" }
+    },
+    {
+      "pattern": "Space Marines/{chapter}/{category:chapterCategory}/{model}",
+      "tags": { "section": "chapter", "faction": "Space Marines" }
+    },
+    {
+      "pattern": "Space Marines/{chapter}/{model}",
+      "tags": { "section": "chapter", "faction": "Space Marines" }
+    },
+    {
+      "pattern": "Hobby Tools/{model}",
+      "tags": { "section": "tools" }
+    },
+    {
+      "pattern": "{faction}/{model}",
+      "tags": { "section": "faction" }
+    }
+  ]
+}
