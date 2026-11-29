@@ -88,7 +88,8 @@ public partial class ThumbnailRenderer : Node
             {
             }
         }
-        // a 3MF is a zip: its mesh can be many times the file size
+        // a 3MF is a zip: its mesh can be many times the file size. This skips likely-big ones early;
+        // the hard cap is the unpacked-bytes limit passed to the reader below.
         var weight = path.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase) ? 8 : 1;
         if (!MeshLoader.CanPreview(path) || new System.IO.FileInfo(path) is { Exists: true } info && info.Length * weight > MaxFileBytes)
         {
@@ -113,7 +114,7 @@ public partial class ThumbnailRenderer : Node
             _busy = true;
             try
             {
-                var prepared = await MeshLoader.LoadAsync(path, TriangleLimit, CancellationToken.None);
+                var prepared = await MeshLoader.LoadAsync(path, TriangleLimit, CancellationToken.None, MaxFileBytes);
                 if (generation != _generation)
                 {
                     continue;

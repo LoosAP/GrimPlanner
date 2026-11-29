@@ -265,7 +265,7 @@ public sealed class ThreeMfReaderTests
 
         var error = Assert.Throws<FormatException>(() => Read(Package(("_rels/.rels", Rels), ("3D/model.model", root))));
 
-        Assert.Contains("triangles", error.Message);
+        Assert.Matches("triangles|places objects", error.Message); // whichever cap trips first
         Assert.True(watch.ElapsedMilliseconds < 2000, $"took {watch.ElapsedMilliseconds} ms");
     }
 
@@ -326,6 +326,86 @@ public sealed class ThreeMfReaderTests
         var error = Assert.Throws<FormatException>(() => Read(Package(("3D/3dmodel.model", root))));
 
         Assert.Contains("gone.model", error.Message);
+    }
+
+    [Fact]
+    public void Fan_out_of_empty_objects_is_refused_quickly()
+    {
+        // no triangles anywhere, so the triangle cap never trips; the placements must be counted
+        var objects = new StringBuilder("<object id=\"0\" type=\"model\"/>");
+        for (var level = 1; level <= 3; level++)
+        {
+            objects.Append($"<object id=\"{level}\" type=\"model\"><components>");
+            for (var copy = 0; copy < 1000; copy++)
+            {
+                objects.Append($"<component objectid=\"{level - 1}\"/>");
+            }
+            objects.Append("</components></object>");
+        }
+        var root = Model("<resources>" + objects + "</resources><build><item objectid=\"3\"/></build>");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var error = Assert.Throws<FormatException>(() => Read(Package(("3D/3dmodel.model", root))));
+
+        Assert.Contains("places objects", error.Message);
+        Assert.True(watch.ElapsedMilliseconds < 2000, $"took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void Object_inside_an_object_is_an_error()
+    {
+        // the inner empty object used to end the outer one early, so its bad corner went unchecked
+        var root = Model("<resources><object id=\"1\"><mesh><vertices><vertex x=\"0\" y=\"0\" z=\"0\"/></vertices>"
+            + "<triangles><triangle v1=\"0\" v2=\"0\" v3=\"9\"/></triangles></mesh><object id=\"2\"/></object></resources>"
+            + "<build><item objectid=\"1\"/></build>");
+
+        var error = Assert.Throws<FormatException>(() => Read(Package(("3D/3dmodel.model", root))));
+
+        Assert.Contains("object inside object", error.Message);
+    }
+
+    [Fact]
+    public void Unused_vertices_are_not_placed_with_every_copy()
+    {
+        // one triangle with many unused vertices, placed many times: the work must follow the triangles
+        var vertices = new StringBuilder();
+        for (var i = 0; i < 20_000; i++)
+        {
+            vertices.Append($"<vertex x=\"{i}\" y=\"0\" z=\"0\"/>");
+        }
+        var objects = new StringBuilder("<object id=\"0\"><mesh><vertices>" + vertices
+            + "<vertex x=\"0\" y=\"1\" z=\"0\"/><vertex x=\"0\" y=\"0\" z=\"1\"/></vertices>"
+            + "<triangles><triangle v1=\"5\" v2=\"20000\" v3=\"20001\"/></triangles></mesh></object>");
+        for (var level = 1; level <= 4; level++)
+        {
+            objects.Append($"<object id=\"{level}\"><components>");
+            for (var copy = 0; copy < 10; copy++)
+            {
+                objects.Append($"<component objectid=\"{level - 1}\"/>");
+            }
+            objects.Append("</components></object>");
+        }
+        var root = Model("<resources>" + objects + "</resources><build><item objectid=\"4\"/></build>");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var mesh = Read(Package(("3D/3dmodel.model", root)));
+
+        Assert.Equal(10_000, mesh.TriangleCount);
+        Assert.Contains(new Vector3(5, 0, 0), mesh.Vertices);
+        Assert.DoesNotContain(new Vector3(6, 0, 0), mesh.Vertices);
+        Assert.True(watch.ElapsedMilliseconds < 2000, $"took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void Unpacked_size_cap_applies_to_files()
+    {
+        using var temp = new TempFolder();
+        var root = Model("<resources><object id=\"1\">" + Tetrahedron + "</object></resources><build><item objectid=\"1\"/></build>");
+        var path = Path.Combine(temp.Path, "small.3mf");
+        File.WriteAllBytes(path, Package(("3D/3dmodel.model", root)));
+
+        Assert.Throws<FormatException>(() => MeshFiles.Read(path, default, maxUnpackedBytes: 100));
+        Assert.Equal(4, MeshFiles.Read(path, default, maxUnpackedBytes: 1 << 20).TriangleCount);
     }
 
     [Fact]

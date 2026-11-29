@@ -28,6 +28,8 @@ public static class ThreeMfReader
     internal const int MaxComponentDepth = 16;
     /// <summary>Upper bound on triangles after expanding components (a big figure has a few million).</summary>
     internal const long MaxOutputTriangles = 50_000_000;
+    /// <summary>Upper bound on object placements after expanding components (real files have thousands).</summary>
+    internal const long MaxPlacements = 1_000_000;
 
     private const int CancelCheckInterval = 1 << 16;
 
@@ -39,6 +41,14 @@ public static class ThreeMfReader
 
     public static MeshData Read(Stream stream, CancellationToken cancel = default) =>
         Read(stream, cancel, MaxEntryBytes, MaxTotalBytes);
+
+    /// <summary>Reads with a smaller cap on unpacked bytes, for callers on a budget (thumbnails).</summary>
+    public static MeshData Read(string path, long maxUnpackedBytes, CancellationToken cancel = default)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+        var total = Math.Clamp(maxUnpackedBytes, 1, MaxTotalBytes);
+        return Read(stream, cancel, Math.Min(MaxEntryBytes, total), total);
+    }
 
     /// <summary>The limits are parameters so tests can trigger them without gigabytes of data.</summary>
     internal static MeshData Read(Stream stream, CancellationToken cancel, long maxEntryBytes, long maxTotalBytes)
@@ -189,15 +199,23 @@ public static class ThreeMfReader
                 throw new FormatException("the 3MF build is empty (nothing to print)");
             }
             // components can reuse one object many times at every level, so a small file can ask
-            // for billions of triangles: count them first (memoised), refuse before building any
-            var memo = new Dictionary<(string, int), long>();
+            // for billions of triangles, or billions of placements of empty objects: count both first
+            // (memoised), refuse before building any
+            var memo = new Dictionary<(string, int), (long Triangles, long Placements)>();
             var expected = 0L;
+            var placements = 0L;
             foreach (var item in root.Build)
             {
-                expected += CountTriangles(item.Path ?? rootPath, item.ObjectId, 0, memo);
+                var count = CountTriangles(item.Path ?? rootPath, item.ObjectId, 0, memo);
+                expected += count.Triangles;
+                placements += count.Placements;
                 if (expected > MaxOutputTriangles)
                 {
                     throw new FormatException($"the 3MF expands to more than {MaxOutputTriangles:N0} triangles");
+                }
+                if (placements > MaxPlacements)
+                {
+                    throw new FormatException($"the 3MF places objects more than {MaxPlacements:N0} times");
                 }
             }
             var builder = new IndexedBuilder((int)Math.Min(expected, 1 << 24));
@@ -246,8 +264,12 @@ public static class ThreeMfReader
             throw new FormatException("no 3D model found in the 3MF file");
         }
 
-        /// <summary>Triangles an object produces with all its components; saturates instead of overflowing.</summary>
-        private long CountTriangles(string partPath, int objectId, int depth, Dictionary<(string, int), long> memo)
+        /// <summary>
+        /// Triangles an object produces with all its components, and how many object placements that
+        /// takes (each costs work even when it adds no triangles); saturates instead of overflowing.
+        /// </summary>
+        private (long Triangles, long Placements) CountTriangles(string partPath, int objectId, int depth,
+            Dictionary<(string, int), (long Triangles, long Placements)> memo)
         {
             if (depth > MaxComponentDepth)
             {
@@ -265,24 +287,29 @@ public static class ThreeMfReader
             }
             if (model.Type != "model")
             {
-                return memo[key] = 0;
+                return memo[key] = (0, 1);
             }
             if (!_expanding.Add(key))
             {
                 throw new FormatException($"component cycle: object {objectId} in {partPath} contains itself");
             }
             long total = model.Triangles.Count / 3;
+            long placements = 1;
             foreach (var component in model.Components)
             {
-                total += CountTriangles(component.Path ?? partPath, component.ObjectId, depth + 1, memo);
-                if (total > MaxOutputTriangles)
+                var count = CountTriangles(component.Path ?? partPath, component.ObjectId, depth + 1, memo);
+                total += count.Triangles;
+                placements += count.Placements;
+                if (total > MaxOutputTriangles || placements > MaxPlacements)
                 {
-                    total = MaxOutputTriangles + 1; // enough to refuse; stop growing
+                    // enough to refuse; stop growing
+                    total = Math.Min(total, MaxOutputTriangles + 1);
+                    placements = Math.Min(placements, MaxPlacements + 1);
                     break;
                 }
             }
             _expanding.Remove(key);
-            return memo[key] = total;
+            return memo[key] = (total, placements);
         }
 
         private void Expand(string partPath, int objectId, Matrix4x4 transform, int depth, IndexedBuilder builder)
@@ -312,6 +339,7 @@ public static class ThreeMfReader
                 var placed = new Vector3[model.Vertices.Count];
                 for (var i = 0; i < placed.Length; i++)
                 {
+                    Tick();
                     placed[i] = Vector3.Transform(model.Vertices[i], transform) * _scale;
                 }
                 var triangles = model.Triangles;
@@ -352,7 +380,6 @@ public static class ThreeMfReader
                 {
                     if (current is not null && reader.LocalName == "object" && IsCore(reader))
                     {
-                        Validate(current, path);
                         current = null;
                     }
                     continue;
@@ -368,6 +395,10 @@ public static class ThreeMfReader
                         part.Unit = reader.GetAttribute("unit");
                         break;
                     case "object":
+                        if (current is not null)
+                        {
+                            throw new FormatException($"{path}: object inside object {current.Id}");
+                        }
                         var id = ParseIndex(reader.GetAttribute("id"), "id", $"{path}: object");
                         var created = new ModelObject(id, reader.GetAttribute("type") ?? "model");
                         if (!part.Objects.TryAdd(id, created))
@@ -397,7 +428,40 @@ public static class ThreeMfReader
                         break;
                 }
             }
+            // every object is checked, however the tags were nested
+            foreach (var model in part.Objects.Values)
+            {
+                Validate(model, path);
+                DropUnusedVertices(model);
+            }
             return part;
+        }
+
+        /// <summary>
+        /// Keeps only vertices that triangles use. Every placed copy of an object transforms all its
+        /// vertices, so after this the work per copy is bounded by its triangles, which are capped.
+        /// </summary>
+        private static void DropUnusedVertices(ModelObject model)
+        {
+            if (model.Vertices.Count <= model.Triangles.Count)
+            {
+                return; // already at most three vertices per triangle
+            }
+            var map = new int[model.Vertices.Count];
+            Array.Fill(map, -1);
+            var kept = new List<Vector3>(model.Triangles.Count);
+            for (var i = 0; i < model.Triangles.Count; i++)
+            {
+                var vertex = model.Triangles[i];
+                if (map[vertex] < 0)
+                {
+                    map[vertex] = kept.Count;
+                    kept.Add(model.Vertices[vertex]);
+                }
+                model.Triangles[i] = map[vertex];
+            }
+            model.Vertices.Clear();
+            model.Vertices.AddRange(kept);
         }
 
         private static Reference ReadReference(XmlReader reader, string where)

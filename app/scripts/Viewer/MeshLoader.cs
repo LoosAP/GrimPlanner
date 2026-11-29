@@ -27,11 +27,12 @@ public static class MeshLoader
     public static bool CanPreview(string path) => GrimPlanner.Core.Library.VariantGrouper.IsPreviewable(path);
 
     /// <param name="triangleLimit">Reduce to at most this many triangles; null keeps full detail.</param>
-    public static Task<PreparedMesh> LoadAsync(string path, int? triangleLimit, CancellationToken cancel) =>
-        Task.Run(() => Prepare(path, triangleLimit, cancel), cancel);
+    /// <param name="maxUnpackedBytes">Cap on what a 3MF may unpack to; null uses the reader's own limit.</param>
+    public static Task<PreparedMesh> LoadAsync(string path, int? triangleLimit, CancellationToken cancel, long? maxUnpackedBytes = null) =>
+        Task.Run(() => Prepare(path, triangleLimit, cancel, maxUnpackedBytes), cancel);
 
-    public static PreparedMesh Prepare(string path, int? triangleLimit, CancellationToken cancel = default) =>
-        FromMesh(MeshFiles.Read(path, cancel), triangleLimit, cancel);
+    public static PreparedMesh Prepare(string path, int? triangleLimit, CancellationToken cancel = default, long? maxUnpackedBytes = null) =>
+        FromMesh(MeshFiles.Read(path, cancel, maxUnpackedBytes), triangleLimit, cancel);
 
     /// <summary>Prepares a mesh that is already in memory (file space, Z up).</summary>
     public static PreparedMesh FromMesh(MeshData source, int? triangleLimit, CancellationToken cancel = default)
