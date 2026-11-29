@@ -203,7 +203,8 @@ public sealed class AutoSnapTests
 
         Assert.Null(kit.Choose(ready, PartType.Arm));
         Assert.False(AutoSnap.IsSeparateHand(kit.Sockets[ready]));
-        Assert.True(AutoSnap.IsSeparateHand(new[] { S(SocketKind.Hand) }));
+        Assert.True(AutoSnap.IsSeparateHand(new[] { S(SocketKind.Hand) })); // a fist: a found wrist, no grip
+        Assert.True(AutoSnap.IsSeparateHand(new[] { S(SocketKind.Hand), S(SocketKind.Grip) }));
         Assert.True(AutoSnap.IsSeparateHand(new[] { S(SocketKind.Hand, label: SocketFinder.EstimatedLabel), S(SocketKind.Grip) }));
     }
 
@@ -229,5 +230,32 @@ public sealed class AutoSnapTests
         var flamerHand = kit.Add("hand flamer hand", S(SocketKind.Hand), S(SocketKind.Grip));
 
         Assert.Null(kit.Choose(flamerHand, PartType.Weapon));
+    }
+
+    [Fact]
+    public void An_arm_holding_a_shield_hangs_from_a_shoulder_not_from_another_wrist()
+    {
+        // Custodes "armL_1 _shield": typed Shield (the shield it holds), a found wrist, no shoulder face
+        var kit = new Kit();
+        var torso = kit.Add("torso fix", S(SocketKind.ShoulderRight), S(SocketKind.Neck));
+        var swordArm = kit.Add("armR 1 sword", S(SocketKind.ShoulderRight), S(SocketKind.Hand));
+        kit.Build.Attach(swordArm, torso, kit.Sockets[torso][0], kit.Sockets[swordArm][0]);
+        var shieldArm = kit.Add("armL 1 shield", S(SocketKind.Hand));
+
+        Assert.Null(kit.Choose(shieldArm, PartType.Shield));
+        Assert.True(AutoSnap.IsNamedArm("armL 1 shield"));
+        Assert.True(AutoSnap.IsNamedArm("left arm with knife"));
+        Assert.False(AutoSnap.IsNamedArm("Hand_grip"));
+        Assert.False(AutoSnap.IsNamedArm("armour plate"));
+    }
+
+    [Fact]
+    public void A_fist_without_a_grip_still_hangs_from_a_wrist()
+    {
+        var kit = new Kit();
+        var arm = kit.Add("arm", S(SocketKind.ShoulderLeft), S(SocketKind.Hand, z: -5));
+        var fist = kit.Add("fist", S(SocketKind.Hand));
+
+        Assert.Equal(arm, kit.Choose(fist, PartType.Arm)!.Parent);
     }
 }

@@ -35,7 +35,9 @@ public static class AutoSnap
     /// the back, bodies and legs at the waist. Pauldrons and bases have no joint to hang from
     /// (Slide, Put on base).
     /// </summary>
-    public static bool CanHangFrom(PartType type, SocketKind kind, IReadOnlyList<Socket> own) => type switch
+    public static bool CanHangFrom(PartType type, SocketKind kind, IReadOnlyList<Socket> own, bool namedArm = false) => namedArm
+        ? kind is SocketKind.ShoulderLeft or SocketKind.ShoulderRight
+        : type switch
     {
         PartType.Arm => own.Any(s => s.Kind is SocketKind.ShoulderLeft or SocketKind.ShoulderRight)
             ? kind is SocketKind.ShoulderLeft or SocketKind.ShoulderRight
@@ -52,6 +54,17 @@ public static class AutoSnap
     /// <summary>A separate hand: its wrist was found on a flat face, or it has a grip of its own.</summary>
     public static bool IsSeparateHand(IReadOnlyList<Socket> own) =>
         own.Any(s => s.Kind == SocketKind.Grip) || own.Any(s => s.Kind == SocketKind.Hand && !IsEstimated(s));
+
+    /// <summary>
+    /// A part named an arm ("armL_1 _shield", typed Shield because of the shield it holds) is an arm,
+    /// whatever its type: it hangs from a shoulder or nowhere, never by its wrist. In the test loop
+    /// the Custodes builder's shield arm hung on the sword arm's wrist.
+    /// </summary>
+    public static bool IsNamedArm(string partName)
+    {
+        var tokens = Text.TextTokens.Split(partName);
+        return tokens.Contains("arm") || tokens.Contains("arms") || tokens.Any(t => t.StartsWith("arm", StringComparison.Ordinal) && t.Length <= 5 && t[3..].All(c => char.IsDigit(c) || c is 'l' or 'r'));
+    }
 
     /// <summary>Own socket kind → parent socket kinds it fits: the same kind, and a weapon's hand socket also into a grip.</summary>
     public static bool Fits(SocketKind own, SocketKind parent, PartType type = PartType.Weapon) =>
@@ -71,8 +84,9 @@ public static class AutoSnap
             return null;
         }
         // a weapon-typed hand ("hand flamer" small enough to be a hand) holds weapons, it never goes into another grip
-        var fitsAs = own.Any(s => s.Kind == SocketKind.Grip) ? PartType.Arm : type;
-        foreach (var mine in own.Where(s => CanHangFrom(type, s.Kind, own)))
+        var namedArm = IsNamedArm(node.Name);
+        var fitsAs = own.Any(s => s.Kind == SocketKind.Grip) || namedArm ? PartType.Arm : type;
+        foreach (var mine in own.Where(s => CanHangFrom(type, s.Kind, own, namedArm)))
         {
             SnapChoice? fallback = null;
             foreach (var candidate in build.Nodes.Where(n => n != node && !IsBelow(build, n, node) && setAside?.Invoke(n) != true))

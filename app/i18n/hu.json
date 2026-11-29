@@ -109,7 +109,7 @@
   "builder.opened_preset": "A mentett alapértelmezett összerakás megnyitva.",
   "builder.starting": "Alkatrészek beolvasása…",
   "builder.auto_assembled": "Automatikusan összerakva: {0} alkatrész ebből: „{1}”.",
-  "builder.auto_assembled_partly": "Automatikusan összerakva: {0} alkatrész ebből: „{1}”. Nem tettem be, mert nem érnek a többihez: {2}. Add hozzá őket a választóból, és told a helyükre a Rácsúsztattal.",
+  "builder.auto_assembled_partly": "Automatikusan összerakva: {0} alkatrész ebből: „{1}”. Nem tettem be: {2} (alternatívák, opcionális részek vagy a figurától távol álló részek). A kellőket add hozzá a választóból; a Rácsúsztat a helyükre tolja őket.",
   "builder.print_layout": "Ez a készlet nyomtatási elrendezésű: illeszd fel az alkatrészeket a csatlakozási pontjaikkal.",
   "builder.choose_loadout": "Melyik változattal induljon: {0}?",
   "builder.put_on_base": "Talpra",

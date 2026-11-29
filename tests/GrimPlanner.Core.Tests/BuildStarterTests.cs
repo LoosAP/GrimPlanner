@@ -172,5 +172,52 @@ public sealed class BuildStarterTests : IDisposable
         Assert.Null(KitLayoutDetector.CoreGroup(new[] { body, head, far }));          // only two in the group
         Assert.Null(KitLayoutDetector.CoreGroup(new[] { body, head, arm }));          // nothing left out: the whole loadout decides
         Assert.Null(KitLayoutDetector.CoreGroup(new[] { far, body, head, arm }));     // the anchor is the stray one
+        // a print layout where three parts touch by chance and four lie apart: under half, no core
+        var apart = Enumerable.Range(1, 4).Select(i => new PartBounds("bit" + i, new Vector3(60 * i, 0, 0), new Vector3(60 * i + 8, 8, 8)));
+        Assert.Null(KitLayoutDetector.CoreGroup(new[] { body, head, arm }.Concat(apart).ToList()));
+    }
+
+    [Fact]
+    public void Named_alternatives_and_optional_parts_are_left_out_and_named()
+    {
+        // like the Imperial General kit: everything in place, but capes A/B/C are one choice
+        Part("Hobby Tools/General/HIP.stl", 0, 0, 20, 30, bytes: 9000);
+        Part("Hobby Tools/General/CAPE A.stl", 0, 8, 30, 20);
+        Part("Hobby Tools/General/CAPE B.stl", 0, 9, 31, 22);
+        Part("Hobby Tools/General/CAPE C.stl", 0, 10, 29, 21);
+        Part("Hobby Tools/General/CAPE WHOLE (OPTIONAL).stl", 0, 9, 30, 24);
+        Part("Hobby Tools/General/HEAD MASK.stl", 0, 0, 38, 8);
+
+        var result = Start();
+
+        Assert.Equal(KitLayout.AssembledPose, result.Layout);
+        Assert.Equal(new[] { "CAPE A", "HEAD MASK", "HIP" }, result.Build.Nodes.Select(n => n.Name).OrderBy(n => n));
+        Assert.Equal(new[] { "CAPE B", "CAPE C", "CAPE WHOLE (OPTIONAL)" }, result.LeftOut.OrderBy(n => n));
+    }
+
+    [Theory]
+    [InlineData("CAPE B.stl", "cape")]
+    [InlineData("HAND RIGHT C.stl", "hand right")]
+    [InlineData("Legs_1A_RESIZED.stl", "legs 1a resized")]
+    [InlineData("helmet 2.stl", "helmet")]
+    [InlineData("Arm_nohandA_L.stl", "arm nohanda l")]
+    [InlineData("LEG LEFT A.stl", "leg left")]
+    public void Variant_letters_and_numbers_name_one_family(string file, string family)
+    {
+        Assert.Equal(family, KitLayoutDetector.Family(file));
+    }
+
+    [Fact]
+    public void Numbered_pieces_side_by_side_are_both_placed()
+    {
+        // "right arm 1" and "right arm 2" are two pieces of one arm: they touch, they don't overlap
+        Part("Hobby Tools/Rider/body.stl", 0, 0, 20, 30, bytes: 9000);
+        Part("Hobby Tools/Rider/right arm 1.stl", -18, 0, 28, 8);
+        Part("Hobby Tools/Rider/right arm 2.stl", -24, 0, 22, 6);
+
+        var result = Start();
+
+        Assert.Equal(3, result.Build.Nodes.Count);
+        Assert.Empty(result.LeftOut);
     }
 }

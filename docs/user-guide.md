@@ -36,7 +36,8 @@ Press **Build** on a model, or switch to the **Builder** tab.
   such as *Boltgun*, *Melta*, *Plasma gun*) asks which one to start from. Kits exported in their assembled pose
   are put together automatically; kits laid out for printing start with the loadout's body. When most of a
   loadout is in place but a few parts were exported elsewhere, the figure is built and the status line names the
-  parts it left out: add them and move them in with **Slide**.
+  parts it left out: add them and move them in with **Slide**. Named alternatives (*CAPE A*, *CAPE B*, *CAPE C*)
+  are one choice, so only the first goes in, and parts marked *(OPTIONAL)* stay out; both are named too.
 - **Slide:** moves the selected part (with everything attached to it) along one axis to where it sits best against
   the other parts: most surface contact without sinking in. Use it for parts without matching sockets: a torso onto
   legs (−Z), a helmet onto a neck (−Z), a pauldron onto a shoulder (towards the body), a stray arm back to its

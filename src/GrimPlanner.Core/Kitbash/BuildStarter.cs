@@ -13,9 +13,9 @@ public static class BuildStarter
     public sealed record Result(Build Build, string Loadout, KitLayout Layout)
     {
         /// <summary>
-        /// Parts of the loadout that were not placed because they lie away from the assembled figure
-        /// (exported elsewhere, or spare alternatives): the builder names them so the user can add
-        /// and slide them in.
+        /// Parts of the loadout that were not placed: alternatives ("CAPE B"), optional extras, parts
+        /// sharing the space of a placed one, or parts lying away from the figure. The builder names
+        /// them so the user can add them.
         /// </summary>
         public IReadOnlyList<string> LeftOut { get; init; } = Array.Empty<string>();
     }
@@ -91,7 +91,9 @@ public static class BuildStarter
             var place = KitLayoutDetector.AutoPlace(bounds, anchor.Type == PartType.FullModel);
             if (place.Count > 1 || anchor.Type == PartType.FullModel)
             {
-                return new Result(Assemble(model, parts, place, keyOf), loadout.Key, KitLayout.AssembledPose);
+                // alternatives and optional parts stay out; the builder names them
+                var skipped = place.Count > 1 ? parts.Where((_, i) => !place.Contains(i)).Select(p => p.Name).ToList() : new List<string>();
+                return new Result(Assemble(model, parts, place, keyOf), loadout.Key, KitLayout.AssembledPose) { LeftOut = skipped };
             }
             // most of the loadout in place, a few parts elsewhere: build the figure, name the rest
             if (KitLayoutDetector.CoreGroup(bounds) is { } core)

@@ -97,9 +97,26 @@ public static class KitLayoutDetector
     /// </summary>
     public static IReadOnlyList<int> PartsToPlace(IReadOnlyList<PartBounds> parts, double sameSpaceRatio = 0.8)
     {
+        // named alternatives: "CAPE A", "CAPE B", "CAPE C" are one choice, the first is placed;
+        // "(OPTIONAL)" parts are extras (the Imperial General kit placed all 56 parts at once)
+        var families = parts.Select(p => Family(p.Name)).ToList();
+        var shared = families.GroupBy(f => f).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        var keptOfFamily = new Dictionary<string, int>();
         var chosen = new List<int>();
         for (var i = 0; i < parts.Count; i++)
         {
+            if (i > 0 && IsOptional(parts[i].Name))
+            {
+                continue;
+            }
+            // an alternative takes the place of the kept one; numbered pieces that sit side by side
+            // ("right arm 1", "right arm 2" of one arm) are both kept
+            if (i > 0 && shared.Contains(families[i]) && keptOfFamily.TryGetValue(families[i], out var kept)
+                && parts[kept].OverlapRatio(parts[i]) >= AlternativeOverlap)
+            {
+                continue;
+            }
+            keptOfFamily.TryAdd(families[i], i);
             if (chosen.All(c => parts[c].OverlapRatio(parts[i]) < sameSpaceRatio))
             {
                 chosen.Add(i);
@@ -107,6 +124,24 @@ public static class KitLayoutDetector
         }
         return chosen;
     }
+
+    /// <summary>How much a named alternative overlaps the kept one at least (true alternatives sit in the same space).</summary>
+    private const float AlternativeOverlap = 0.3f;
+
+    /// <summary>A part's name without its file extension and without a trailing variant letter or number ("CAPE B" → "cape").</summary>
+    internal static string Family(string name)
+    {
+        var tokens = Path.GetFileNameWithoutExtension(name).ToLowerInvariant()
+            .Split(new[] { ' ', '_', '-', '(', ')' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+        // a trailing number or letter is a variant ("B", "2"), but "L" and "R" are sides of a pair
+        if (tokens.Count > 1 && tokens[^1].Length <= 2 && (tokens[^1].All(char.IsDigit) || (tokens[^1].Length == 1 && char.IsLetter(tokens[^1][0]) && tokens[^1] is not "l" and not "r")))
+        {
+            tokens.RemoveAt(tokens.Count - 1);
+        }
+        return string.Join(' ', tokens);
+    }
+
+    private static bool IsOptional(string name) => name.Contains("optional", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// For a loadout that is not in assembled pose as a whole: the largest group of touching parts
@@ -123,7 +158,9 @@ public static class KitLayoutDetector
         }
         var group = Groups(parts);
         var core = Enumerable.Range(0, parts.Count).Where(i => group[i] == group[0]).ToList();
-        if (core.Count < 3 || core.Count == parts.Count)
+        // at least half of the loadout: in a print layout a few parts touch by chance (Lieutenant
+        // Titus: the body and two pistols near the origin, 4 of 16)
+        if (core.Count < 3 || core.Count == parts.Count || core.Count * 2 < parts.Count)
         {
             return null;
         }

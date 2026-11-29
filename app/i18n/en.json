@@ -109,7 +109,7 @@
   "builder.opened_preset": "Opened the saved preset.",
   "builder.starting": "Reading the parts…",
   "builder.auto_assembled": "Assembled automatically: {0} parts from “{1}”.",
-  "builder.auto_assembled_partly": "Assembled automatically: {0} parts from “{1}”. Not placed, because they don't touch the rest: {2}. Add them from the picker and move them in with Slide.",
+  "builder.auto_assembled_partly": "Assembled automatically: {0} parts from “{1}”. Not placed: {2} (alternatives, optional parts, or parts away from the figure). Add the ones you want from the picker; Slide moves them into place.",
   "builder.print_layout": "This kit is laid out for printing: snap the parts on with their sockets.",
   "builder.choose_loadout": "Start {0} with which loadout?",
   "builder.put_on_base": "Put on base",
