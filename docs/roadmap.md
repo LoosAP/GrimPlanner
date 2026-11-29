@@ -7,8 +7,9 @@ switched-off feature will disappear from the interface and do no work in the bac
 
 Folder-based library with sections (Named Characters, chapters, Universal, factions, tools), model and bit
 search with part-type filters, version grouping, cached thumbnails, 3D preview with a quality setting,
-English and Hungarian UI, user layout file. CI workflow for tests, smoke tests and Windows, Linux and
-macOS builds (written; the first run on GitHub is still to come).
+English and Hungarian UI, user layout file. CI on every push to main and on pull requests: unit tests and smoke tests on Windows,
+Linux and macOS, and exported builds for all three (the exported Linux build runs its smoke test; the
+macOS build has not been tried on a Mac yet).
 
 ## v0.2: Assembly
 
