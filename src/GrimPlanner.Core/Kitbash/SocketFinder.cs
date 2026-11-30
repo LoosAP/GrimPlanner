@@ -39,6 +39,14 @@ public static class SocketFinder
     private const float MaxHandLengthMm = 12.5f;
     /// <summary>Thickness of the top or bottom layer of vertices an estimated neck or waist is centred on.</summary>
     private const float BodySliceMm = 1.5f;
+    /// <summary>
+    /// A small legs face (under <see cref="LegsWaistMinAreaMm2"/>) this far below the part's top is
+    /// not the waist cut but the top of a hip plate beside a rising hip ball (the Primaris Builder
+    /// legs): the torso sits on the legs' top. Seating it on the plate tipped it over or left the
+    /// hip ball showing. Real waist cuts in the library are 17 mm² and larger.
+    /// </summary>
+    private const float LegsWaistBelowTopMm = 1.0f;
+    private const float LegsWaistMinAreaMm2 = 15f;
     /// <summary>Thickness of the bottom layer of vertices an estimated wrist is centred on.</summary>
     private const float WristSliceMm = 1f;
     /// <summary>Cosine within which an arm face counts as looking straight at the body (about 25 degrees).</summary>
@@ -113,6 +121,17 @@ public static class SocketFinder
                 if (!Has(SocketKind.Waist) && !IsFullBody(Tokens(partName), type, min, max))
                 {
                     proposals.Add(Estimate(mesh, SocketKind.Waist, top: false, BodySliceMm, min, max));
+                }
+                break;
+            case PartType.Legs:
+                // a small face below the legs' top is a hip plate, not the waist: the waist is on the
+                // top. Legs with no waist face keep none (a torso added to them is set aside).
+                var waist = proposals.FindIndex(p => p.Socket.Kind == SocketKind.Waist);
+                if (waist >= 0 && proposals[waist].AreaMm2 < LegsWaistMinAreaMm2
+                               && max.Z - proposals[waist].Socket.Position.Z > LegsWaistBelowTopMm)
+                {
+                    proposals[waist] = proposals[waist] with { Socket = proposals[waist].Socket with { Kind = SocketKind.Custom } };
+                    proposals.Add(Estimate(mesh, SocketKind.Waist, top: true, BodySliceMm, min, max));
                 }
                 break;
             case PartType.Arm when !Has(SocketKind.Hand) && !IsHand(Tokens(partName), type, min, max):

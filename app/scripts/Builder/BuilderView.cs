@@ -1408,9 +1408,10 @@ public partial class BuilderView : HSplitContainer
             {
                 status = Localization.T("builder.kept_in_place", part.Name); // an assembled kit's part, exported where it belongs
             }
-            else if (AutoSnap.Choose(build, node, part.Type, n => CurrentSocketsOf(n), n => _setAside.Contains(n.Id)) is { } choice)
+            else if (AutoSnap.Choose(build, node, part.Type, n => CurrentSocketsOf(n), n => _setAside.Contains(n.Id)) is { } choice
+                     && await SnapChosen(build, node, choice))
             {
-                await SnapChosen(build, node, choice);
+                // snapped; a torso that would float on the legs falls through to be set aside
             }
             else if (part.Type == PartType.Pauldron && await PlacePauldron(build, node, part, assets) is { } placed)
             {
@@ -1460,7 +1461,8 @@ public partial class BuilderView : HSplitContainer
         var assembled = await LoadoutAssembled(part);
         var added = BasePlacement.WorldBounds(assets.Bounds(node.Name), build.WorldTransform(node));
         var same = new List<PartBounds>();
-        foreach (var other in build.Nodes.Where(n => n != node && FindPart(n.FilePath)?.Model == part.Model).ToList())
+        // a part set aside is not where its file put it, so it says nothing about where this one belongs
+        foreach (var other in build.Nodes.Where(n => n != node && !_setAside.Contains(n.Id) && FindPart(n.FilePath)?.Model == part.Model).ToList())
         {
             var otherAssets = await _cache.Get(other.FilePath, other.Body);
             same.Add(BasePlacement.WorldBounds(otherAssets.Bounds(other.Name), build.WorldTransform(other)));
@@ -1570,24 +1572,28 @@ public partial class BuilderView : HSplitContainer
     /// Snaps a part onto the joint <see cref="AutoSnap"/> chose. A joint with an estimated socket
     /// only moves the part there (its turn is kept) and then seats it with <see cref="KitFitter"/>
     /// along the parent socket's direction: a ball-jointed torso drops onto the hips, a helmet into
-    /// its collar.
+    /// its collar. False when a torso would not come down onto the estimated top of the legs (it
+    /// would rest higher than that top, or meet nothing): the part is then set aside instead of
+    /// left floating.
     /// </summary>
-    private async Task SnapChosen(Build build, BuildNode node, SnapChoice choice)
+    private async Task<bool> SnapChosen(Build build, BuildNode node, SnapChoice choice)
     {
         if (!choice.Loose)
         {
             build.Attach(node, choice.Parent, choice.ParentSocket, choice.Own);
-            return;
+            return true;
         }
         var parentInBuild = Mating.Transform(choice.ParentSocket, build.WorldTransform(choice.Parent));
         build.SetWorldTransform(node, AutoSnap.LooseTransform(build.WorldTransform(node), choice.Own, parentInBuild));
         var points = new List<NVector3>();
         var targets = new List<(MeshData, System.Numerics.Matrix4x4)>();
+        MeshData? moving = null;
         foreach (var n in build.Nodes.ToList())
         {
             var assets = await _cache.Get(n.FilePath, n.Body);
             if (n == node)
             {
+                moving = assets.Working;
                 points.AddRange(KitFitter.Sample(assets.Working, build.WorldTransform(n)));
             }
             else
@@ -1596,19 +1602,40 @@ public partial class BuilderView : HSplitContainer
             }
         }
         var down = AutoSnap.SeatDirection(parentInBuild);
+        // a helmet sinks into the collar: dropped straight down where it nests deepest, not stopped on the rim
+        if (choice.ParentSocket.Kind == SocketKind.Neck && moving is not null)
+        {
+            var start = build.WorldTransform(node);
+            var nest = await Task.Run(() => KitFitter.Nest(moving, start, targets, down));
+            if (nest is { } offset && IsInstanceValid(this) && _build == build && build.Nodes.Contains(node) && build.Nodes.Contains(choice.Parent))
+            {
+                build.AttachLoose(node, choice.Parent, choice.ParentSocket, choice.Own, start * System.Numerics.Matrix4x4.CreateTranslation(offset));
+                return true;
+            }
+        }
         // start a little before the joint, so a part that already sinks in can come back out
         var back = -down * 3f;
         var lifted = points.Select(p => p + back).ToList();
         var seat = await Task.Run(() => KitFitter.Slide(lifted, targets, down, 12f));
-        if (IsInstanceValid(this) && _build == build)
+        // legs topped by a hip ball seat a torso by dropping it onto the ball (the Primaris legs go
+        // 5 mm down); one that would rest above the legs' top (an MK4 torso, its waist cut high in
+        // a cavity) or meets nothing, floats
+        var legsTop = choice.ParentSocket.Kind == SocketKind.Waist && AutoSnap.IsEstimated(choice.ParentSocket) && choice.ParentSocket.Normal.Z > 0.5f;
+        if (!IsInstanceValid(this) || _build != build)
         {
-            var world = build.WorldTransform(node);
-            if (seat is not null)
-            {
-                world *= System.Numerics.Matrix4x4.CreateTranslation(back + down * seat.Distance);
-            }
-            build.AttachLoose(node, choice.Parent, choice.ParentSocket, choice.Own, world);
+            return true;
         }
+        if (legsTop && (seat is null || seat.Distance < back.Length()))
+        {
+            return false;
+        }
+        var world = build.WorldTransform(node);
+        if (seat is not null)
+        {
+            world *= System.Numerics.Matrix4x4.CreateTranslation(back + down * seat.Distance);
+        }
+        build.AttachLoose(node, choice.Parent, choice.ParentSocket, choice.Own, world);
+        return true;
     }
 
     private async void SwapPart(int index)

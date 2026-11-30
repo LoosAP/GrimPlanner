@@ -47,8 +47,13 @@ Press **Build** on a model, or switch to the **Builder** tab.
   (replaces the selected part, keeping its socket). An added part snaps to a free joint that suits it: an arm to a
   shoulder (never by its wrist), a separate hand to a wrist, a weapon into a hand's grip, a head to a neck, a
   backpack to the back. Where one side of the joint is an *estimated* socket, the part is only moved there, not
-  turned, and then seated (a torso drops onto the hips, a helmet into its collar). A part of an assembled kit that
-  already sits where it belongs next to the kit's other parts stays where it is. A pauldron goes on a shoulder
+  turned, and then seated (a torso drops onto the hips, a helmet sinks into its collar where it sits deepest, as
+  long as that spot is close and the helmet stays over the torso; otherwise it is seated straight down). Legs
+  whose top rises above small hip plates (for example the Primaris Builder legs) take the torso on their top, not on a
+  plate; if the torso would end up floating above the legs instead of dropping onto them, it is
+  set aside. Legs with no waist face take no torso by themselves. A part of an assembled kit that already sits
+  where it belongs next to the kit's other parts stays where it is (parts set aside do not count as neighbours).
+  A pauldron goes on a shoulder
   that has none (the side its name asks for, "Pad L", else the first free one): turned so its open side faces
   the body, started above the shoulder joint and slid in until it touches the torso,
   never more than a millimetre past the shoulder joint. If it faces the wrong way, press

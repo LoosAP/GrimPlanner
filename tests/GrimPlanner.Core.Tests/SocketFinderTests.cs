@@ -387,4 +387,47 @@ public sealed class SocketFinderTests
         Assert.Contains(SocketKind.ShoulderLeft, asShield);
         Assert.DoesNotContain(SocketKind.ShoulderLeft, SocketFinder.Propose(mesh, PartType.Shield, "storm shield").Select(p => p.Socket.Kind));
     }
+
+    [Fact]
+    public void Legs_with_small_hip_plates_below_a_hip_ball_get_their_waist_on_its_top()
+    {
+        // Primaris Builder legs: small flat plate tops (under 15 mm²) beside a hip ball rising 3 mm above them
+        var plates = Combine(Cylinder(new Vector3(-4, 0, 0), Vector3.UnitZ, 2, 20), Cylinder(new Vector3(4, 0, 0), Vector3.UnitZ, 2, 20));
+        var legs = Combine(plates, Ellipsoid(new Vector3(0, 0, 20), new Vector3(5, 4, 3)));
+
+        var waists = SocketFinder.Propose(legs, PartType.Legs, "Legs_6_RESIZED").Select(p => p.Socket).Where(s => s.Kind == SocketKind.Waist).ToList();
+
+        var waist = Assert.Single(waists);
+        Assert.Equal("estimated", waist.Label);
+        Assert.InRange(waist.Position.Z, 22.5f, 23.01f);
+        Assert.InRange(MathF.Abs(waist.Position.X), 0f, 0.5f);
+        Assert.True(waist.Normal.Z > 0.99f);
+    }
+
+    [Fact]
+    public void Legs_keep_a_real_waist_cut_below_their_top_and_get_none_without_one()
+    {
+        // a 50 mm² waist cut with a peg rising 3 mm above it (Banana, Chonky): the cut stays the waist
+        var cut = Combine(Cylinder(new Vector3(0, 0, 0), Vector3.UnitZ, 4, 20), Cylinder(new Vector3(0, 2.5f, 20), Vector3.UnitZ, 1, 3));
+        var waist = Assert.Single(SocketFinder.Propose(cut, PartType.Legs, "legs1").Select(p => p.Socket).Where(s => s.Kind == SocketKind.Waist));
+        Assert.Null(waist.Label);
+        Assert.InRange(waist.Position.Z, 19.9f, 20.1f);
+
+        // legs with no flat top at all keep no waist: a torso added to them is set aside, not guessed onto the top
+        var round = Ellipsoid(new Vector3(0, 0, 10), new Vector3(6, 4, 10));
+        Assert.DoesNotContain(SocketKind.Waist, SocketFinder.Propose(round, PartType.Legs, "legs").Select(p => p.Socket.Kind));
+    }
+
+    private static MeshData Combine(params MeshData[] meshes)
+    {
+        var vertices = new List<Vector3>();
+        var indices = new List<int>();
+        foreach (var mesh in meshes)
+        {
+            var first = vertices.Count;
+            vertices.AddRange(mesh.Vertices);
+            indices.AddRange(mesh.Indices.Select(i => i + first));
+        }
+        return new MeshData(vertices.ToArray(), indices.ToArray());
+    }
 }

@@ -150,4 +150,98 @@ public sealed class KitFitterTests
         Assert.Null(KitFitter.Slide(Array.Empty<Vector3>(), targets, -Vector3.UnitX));
         Assert.Null(KitFitter.Slide(points, Array.Empty<(MeshData, Matrix4x4)>(), -Vector3.UnitX));
     }
+
+    [Fact]
+    public void A_helmet_nests_down_into_the_collar_instead_of_resting_on_its_rim()
+    {
+        // a torso top with a collar: a floor at z 6 inside a 6 x 6 hole, walls up to z 10 around it
+        var torso = new[]
+        {
+            DenseBox(new Vector3(0, 0, 0), new Vector3(10, 10, 6)),
+            DenseBox(new Vector3(0, 0, 6), new Vector3(2, 10, 10)),
+            DenseBox(new Vector3(8, 0, 6), new Vector3(10, 10, 10)),
+            DenseBox(new Vector3(2, 0, 6), new Vector3(8, 2, 10)),
+            DenseBox(new Vector3(2, 8, 6), new Vector3(8, 10, 10)),
+        }.Select(m => (m, Matrix4x4.Identity)).ToList();
+        // a 5 mm helmet above it, 1.5 mm off to +X: dropped straight it would land on the wall
+        var helmet = DenseBox(new Vector3(4.5f, 2.5f, 12), new Vector3(9.5f, 7.5f, 17));
+
+        var offset = KitFitter.Nest(helmet, Matrix4x4.Identity, torso, -Vector3.UnitZ);
+
+        Assert.NotNull(offset);
+        Assert.InRange(offset!.Value.Z, -6.3f, -5.7f);           // down onto the floor, 4 mm below the rim
+        Assert.InRange(9.5f + offset.Value.X, 7.5f, 8.01f);       // moved just far enough to clear the wall
+        Assert.InRange(MathF.Abs(offset.Value.Y), 0f, 0.5f);
+    }
+
+    [Fact]
+    public void Nest_does_not_hang_a_part_over_empty_space_to_drop_lower()
+    {
+        // a plateau at z 10 ending at x 0; a part whose -X half reaches 2 mm lower than its +X half
+        var plateau = new[] { (DenseBox(new Vector3(0, 0, 0), new Vector3(20, 10, 10)), Matrix4x4.Identity) };
+        var part = Combine(DenseBox(new Vector3(3, 3, 12), new Vector3(4.5f, 7, 13)), DenseBox(new Vector3(4.5f, 3, 14), new Vector3(7, 7, 15)));
+
+        // pushed 4.6 mm to -X its low half would hang off the edge and the high half drop 2 mm more
+        var offset = KitFitter.Nest(part, Matrix4x4.Identity, plateau, -Vector3.UnitZ, radiusMm: 8f);
+
+        Assert.NotNull(offset);
+        Assert.InRange(offset!.Value.X, -0.5f, 0.5f);
+        Assert.InRange(offset.Value.Z, -2.2f, -1.8f);
+    }
+
+    [Fact]
+    public void Nest_gives_up_when_the_deepest_spot_is_at_the_edge_of_its_search()
+    {
+        // a slope going down towards +X: every millimetre further is deeper, so the search ends on its edge
+        var vertices = new List<Vector3>();
+        var indices = new List<int>();
+        const int n = 64; // 0.25 mm grid over x 0..16, y 0..10
+        for (var j = 0; j <= 40; j++)
+        {
+            for (var i = 0; i <= n; i++)
+            {
+                vertices.Add(new Vector3(i * 0.25f, j * 0.25f, 10 - 0.5f * i * 0.25f));
+                if (i < n && j < 40)
+                {
+                    var k = j * (n + 1) + i;
+                    indices.AddRange(new[] { k, k + 1, k + n + 2, k, k + n + 2, k + n + 1 });
+                }
+            }
+        }
+        var slope = new[] { (new MeshData(vertices.ToArray(), indices.ToArray()), Matrix4x4.Identity) };
+        var part = DenseBox(new Vector3(4, 4, 12), new Vector3(6, 6, 14));
+
+        Assert.Null(KitFitter.Nest(part, Matrix4x4.Identity, slope, -Vector3.UnitZ));
+        // the same part with a search wide enough to reach the slope's foot is not on the edge
+        var wide = KitFitter.Nest(part, Matrix4x4.Identity, slope, -Vector3.UnitZ, radiusMm: 14f);
+        Assert.NotNull(wide);
+        Assert.InRange(wide!.Value.X, 9.5f, 10.01f);
+    }
+
+    [Fact]
+    public void Nest_gives_up_rather_than_lift_a_part_far_or_drop_it_through_a_sparse_surface()
+    {
+        // put 5 mm inside a block: lifting it out is more than a seat should move
+        var block = new[] { (DenseBox(new Vector3(0, 0, 0), new Vector3(10, 10, 10)), Matrix4x4.Identity) };
+        Assert.Null(KitFitter.Nest(DenseBox(new Vector3(4, 4, 5), new Vector3(6, 6, 8)), Matrix4x4.Identity, block, -Vector3.UnitZ));
+
+        // a flat top of two big triangles has points only at its corners and centres: nothing under the
+        // part, so no nest (never a drop through the face)
+        var top = new MeshData(new[] { new Vector3(0, 0, 6), new Vector3(20, 0, 6), new Vector3(20, 20, 6), new Vector3(0, 20, 6) }, new[] { 0, 1, 2, 0, 2, 3 });
+        var offset = KitFitter.Nest(DenseBox(new Vector3(8, 8, 12), new Vector3(12, 12, 16)), Matrix4x4.Identity, new[] { (top, Matrix4x4.Identity) }, -Vector3.UnitZ);
+        Assert.True(offset is null || offset.Value.Z >= -6.01f, $"offset {offset}");
+    }
+
+    private static MeshData Combine(params MeshData[] meshes)
+    {
+        var vertices = new List<Vector3>();
+        var indices = new List<int>();
+        foreach (var mesh in meshes)
+        {
+            var first = vertices.Count;
+            vertices.AddRange(mesh.Vertices);
+            indices.AddRange(mesh.Indices.Select(i => i + first));
+        }
+        return new MeshData(vertices.ToArray(), indices.ToArray());
+    }
 }

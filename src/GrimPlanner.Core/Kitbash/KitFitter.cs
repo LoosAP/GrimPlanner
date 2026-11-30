@@ -36,6 +36,11 @@ public static class KitFitter
     public const float BandMm = 1.2f;
     /// <summary>Weight of a sunk-in point against a touching one.</summary>
     public const int InsidePenalty = 4;
+    /// <summary>How far <see cref="Nest"/> may lift a part, or drop it, from where it was put: the window the 12 mm slide from 3 mm back covers.</summary>
+    private const float NestRiseMm = 3f;
+    private const float NestDropMm = 9f;
+    /// <summary>A nest this many cells from the edge of its search counts as on the edge.</summary>
+    private const int NestEdgeCells = 2;
     private const float StepMm = 0.1f;
     private const int MaxNeighbourPoints = 80_000;
 
@@ -76,6 +81,139 @@ public static class KitFitter
             }
         }
         return best;
+    }
+
+    /// <summary>
+    /// Where a part dropped straight down (or up) onto the build nests deepest. Searches
+    /// sideways offsets within <paramref name="radiusMm"/> of where it is and returns the offset plus
+    /// the drop to first contact there (no part sinks into another). A helmet finds the collar.
+    /// <paramref name="down"/> must be ±Z. Null when there is no trustworthy nest, and the caller
+    /// slides instead: when the deepest spot is at the edge of the search (the real one lies beyond,
+    /// or the part is sliding off the build), when fewer cells of the part's underside have
+    /// something under them than where it is (it hangs over empty space), or when the drop leaves the
+    /// window <see cref="NestRiseMm"/> up to <see cref="NestDropMm"/> down.
+    /// </summary>
+    public static Vector3? Nest(MeshData movingMesh, Matrix4x4 movingWorld, IReadOnlyList<(MeshData Mesh, Matrix4x4 World)> targets, Vector3 down, float radiusMm = 5f, float cellMm = 0.25f, CancellationToken cancel = default)
+    {
+        var sign = down.Z < 0 ? 1f : -1f; // heights measured against the drop: + is "up"
+        var moving = Points(movingMesh, movingWorld);
+        var lo = new Vector2(float.MaxValue);
+        var hi = new Vector2(float.MinValue);
+        foreach (var p in moving)
+        {
+            lo = Vector2.Min(lo, new Vector2(p.X, p.Y));
+            hi = Vector2.Max(hi, new Vector2(p.X, p.Y));
+        }
+        lo -= new Vector2(radiusMm + cellMm);
+        hi += new Vector2(radiusMm + cellMm);
+        var nx = (int)((hi.X - lo.X) / cellMm) + 1;
+        var ny = (int)((hi.Y - lo.Y) / cellMm) + 1;
+        var under = new float[nx * ny];
+        var top = new float[nx * ny];
+        Array.Fill(under, float.MaxValue);
+        Array.Fill(top, float.MinValue);
+        foreach (var p in moving)
+        {
+            var i = (int)((p.Y - lo.Y) / cellMm) * nx + (int)((p.X - lo.X) / cellMm);
+            under[i] = MathF.Min(under[i], sign * p.Z);
+        }
+        foreach (var (mesh, world) in targets)
+        {
+            foreach (var p in Points(mesh, world))
+            {
+                if (p.X < lo.X || p.Y < lo.Y || p.X >= hi.X || p.Y >= hi.Y)
+                {
+                    continue;
+                }
+                var i = (int)((p.Y - lo.Y) / cellMm) * nx + (int)((p.X - lo.X) / cellMm);
+                top[i] = MathF.Max(top[i], sign * p.Z);
+            }
+        }
+        var reach = (int)(radiusMm / cellMm);
+        float? bestRest = null;
+        var best = Vector3.Zero;
+        var bestReach = 0f;
+        var supportHere = Support(0, 0);
+        if (supportHere == 0)
+        {
+            return null;
+        }
+        for (var dy = -reach; dy <= reach; dy++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            for (var dx = -reach; dx <= reach; dx++)
+            {
+                if (dx * dx + dy * dy > reach * reach)
+                {
+                    continue;
+                }
+                // how far the part must stay above where it is now so nothing overlaps (max of target top - part underside)
+                var rest = float.MinValue;
+                var supported = 0;
+                for (var y = 0; y < ny; y++)
+                {
+                    var ty = y + dy;
+                    if (ty < 0 || ty >= ny)
+                    {
+                        continue;
+                    }
+                    for (var x = 0; x < nx; x++)
+                    {
+                        var tx = x + dx;
+                        if (tx < 0 || tx >= nx || under[y * nx + x] == float.MaxValue || top[ty * nx + tx] == float.MinValue)
+                        {
+                            continue;
+                        }
+                        rest = MathF.Max(rest, top[ty * nx + tx] - under[y * nx + x]);
+                        supported++;
+                    }
+                }
+                if (rest == float.MinValue || rest > NestRiseMm || rest < -NestDropMm || supported < supportHere)
+                {
+                    continue;
+                }
+                // a little cost for going sideways, so a flat seat keeps the joint where it is
+                var cost = rest + 0.02f * MathF.Sqrt(dx * dx + dy * dy) * cellMm;
+                if (bestRest is null || cost < bestRest)
+                {
+                    bestRest = cost;
+                    best = new Vector3(dx * cellMm, dy * cellMm, rest * sign);
+                    bestReach = MathF.Sqrt(dx * dx + dy * dy) * cellMm;
+                }
+            }
+        }
+        return bestRest is null || bestReach > radiusMm - NestEdgeCells * cellMm ? null : best;
+
+        // cells of the part's underside with some target under them, the part moved sideways by (dx, dy) cells
+        int Support(int dx, int dy)
+        {
+            var count = 0;
+            for (var y = 0; y < ny; y++)
+            {
+                var ty = y + dy;
+                for (var x = 0; x < nx; x++)
+                {
+                    var tx = x + dx;
+                    if (under[y * nx + x] != float.MaxValue && ty >= 0 && ty < ny && tx >= 0 && tx < nx && top[ty * nx + tx] != float.MinValue)
+                    {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        }
+    }
+
+    private static IEnumerable<Vector3> Points(MeshData mesh, Matrix4x4 world)
+    {
+        foreach (var v in mesh.Vertices)
+        {
+            yield return Vector3.Transform(v, world);
+        }
+        for (var t = 0; t < mesh.TriangleCount; t++)
+        {
+            yield return Vector3.Transform((mesh.Vertices[mesh.Indices[t * 3]] + mesh.Vertices[mesh.Indices[t * 3 + 1]] + mesh.Vertices[mesh.Indices[t * 3 + 2]]) / 3, world);
+        }
     }
 
     /// <summary>Up to <paramref name="max"/> vertices of a mesh, spread evenly, moved into build space.</summary>
