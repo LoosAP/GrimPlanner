@@ -51,6 +51,8 @@ from the folders inside the model, then from the model's name (`bases-all-sizes`
 names one kind of part (`Heads`, `Pauldrons`) decides for files whose names only say other, decoration or
 shield, so `RG Beaky prime era/RGhead/h-plain-top1-skull1.stl` in `Heads` is a head. The "RG" that RGandALL
 glues to words (`RGhead`) is read as the word. Arms that hold weapons stay arms; the weapon words become keywords.
+A lone "pack" in a file name (`mk6 pack`, `comms pack`) is a backpack when nothing else names a type: not the rest
+of the name (`pack banner` is a banner), the folders, the model or the category.
 
 ## Your own layout
 

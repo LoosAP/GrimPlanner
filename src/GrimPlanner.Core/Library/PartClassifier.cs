@@ -73,6 +73,13 @@ public static class PartClassifier
         {
             type = hint;
         }
+        // last of all, a lone "pack" in the file name is a backpack ("mk6 pack", "neo kill pack", "nun_pack1":
+        // all 40 in the test library), but only when nothing else spoke: not the name ("pack banner" is a
+        // banner), not the folders, the model or the category. A folder called "Bonus pack" is a bundle.
+        if (type == PartType.Other && (nameTokens.Contains("pack") || nameTokens.Contains("packs")))
+        {
+            type = PartType.Backpack;
+        }
         return (type, weapons);
     }
 
