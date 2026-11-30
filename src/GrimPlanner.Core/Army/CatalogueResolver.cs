@@ -28,14 +28,33 @@ public static class CatalogueResolver
     /// <summary>Unit sizes beyond this are a crafted file, not a squad.</summary>
     private const int MaxModelsInUnit = 10_000;
 
+    /// <summary>
+    /// Entries, links, groups, profiles and characteristics the walks of all units in one catalogue may
+    /// look at. A shared group is looked at again for every unit and link that offers it, so
+    /// <see cref="MaxVisits"/> alone would let thousands of units each walk a huge group. Real armies
+    /// need under 240,000 (Space Wolves in the BSData 10th edition files, the largest seen: 235,265;
+    /// Horus Heresy 82,253; the data the app downloads 30,113), about 3 steps per element loaded at most.
+    /// </summary>
+    private const int MaxWalkSteps = 2_500_000;
+
     /// <summary>Work left for one resolve; a catalogue that needs more is refused instead of hanging the app.</summary>
     private sealed class Budget
     {
         private int _left = MaxConditionChecks;
+        // a walk step costs far more than a condition check, so it has its own, smaller allowance
+        private int _walkStepsLeft = MaxWalkSteps;
 
         public void Spend()
         {
             if (--_left < 0)
+            {
+                throw new FormatException("the catalogue is too complex to read");
+            }
+        }
+
+        public void SpendWalkStep()
+        {
+            if (--_walkStepsLeft < 0)
             {
                 throw new FormatException("the catalogue is too complex to read");
             }
@@ -242,7 +261,7 @@ public static class CatalogueResolver
         {
             categoryIds.Add(linkId);
         }
-        var walk = new Walk(index, pointsId, categoryIds, budget);
+        var walk = new Walk(index, categoryIds, budget, cache);
         walk.Visit(entry, Attr(entry, "name") ?? id, 0, link ?? entry);
 
         var models = walk.Models;
@@ -453,7 +472,7 @@ public static class CatalogueResolver
     /// What required-content pricing has worked out in one resolve: each entry's content, each required
     /// group's pick, and the facts read off each entry or group (type, hidden, bounds, cost). An entry
     /// reached through thousands of links is read once, not once per link (each link's own children are
-    /// still read, they are its own).
+    /// still read, they are its own). The walk reads bounds and costs through it too.
     /// </summary>
     private sealed class PricingCache
     {
@@ -488,7 +507,10 @@ public static class CatalogueResolver
             return facts;
         }
 
-        /// <summary>The same as <see cref="CatalogueResolver.MinMax"/>: the link's own bounds first, then the entry's (read once).</summary>
+        /// <summary>
+        /// Min and max selections from the link's or entry's own constraints (scope parent): the link's
+        /// own bounds first, then the entry's (read once).
+        /// </summary>
         public (int Min, int Max) MinMax(XElement? link, XElement entry, Budget budget)
         {
             var (linkMin, linkMax) = link is null ? (null, null) : FirstBounds(link, budget);
@@ -497,6 +519,18 @@ public static class CatalogueResolver
             var max = linkMax ?? facts.FirstMax ?? -1;
             return (Math.Max(min, 0), max < 0 ? Math.Max(min, 1) : max);
         }
+
+        /// <summary>True when the link or the entry has a min or max selection constraint of its own (scope parent).</summary>
+        public bool HasBounds(XElement? link, XElement entry, Budget budget)
+        {
+            var (linkMin, linkMax) = link is null ? (null, null) : FirstBounds(link, budget);
+            var facts = Facts(entry, budget);
+            return linkMin is not null || linkMax is not null || facts.FirstMin is not null || facts.FirstMax is not null;
+        }
+
+        /// <summary>The points the link sets, else the entry's; both read once (a link may carry a cost of its own).</summary>
+        public int? Cost(XElement? link, XElement entry, Budget budget) =>
+            (link is null ? null : Facts(link, budget).Cost) ?? Facts(entry, budget).Cost;
 
         /// <summary>The first min and the first max of an element's own selection constraints (scope parent).</summary>
         private static (int? Min, int? Max) FirstBounds(XElement element, Budget budget)
@@ -654,7 +688,6 @@ public static class CatalogueResolver
     private sealed class Walk
     {
         private readonly Index _index;
-        private readonly string? _pointsId;
         // each placement (a link, or an element written in place) is walked once per model: a shared
         // group linked from the sergeant and from the trooper is offered to both, but one reached through
         // many paths under the same model is walked once (walking every path is exponential on crafted data)
@@ -665,12 +698,14 @@ public static class CatalogueResolver
         private readonly HashSet<string> _categories;
 
         private readonly Budget _budget;
+        // bounds and costs of entries reached through many links are read once per resolve, not per link
+        private readonly PricingCache _cache;
 
-        public Walk(Index index, string? pointsId, HashSet<string> categories, Budget budget)
+        public Walk(Index index, HashSet<string> categories, Budget budget, PricingCache cache)
         {
             _budget = budget;
+            _cache = cache;
             _index = index;
-            _pointsId = pointsId;
             _categories = categories;
         }
 
@@ -746,6 +781,7 @@ public static class CatalogueResolver
             ReadProfiles(entry, weaponsOnly);
             foreach (var info in Children(entry, "infoLinks", "infoLink"))
             {
+                _budget.SpendWalkStep();
                 if (_index.Get(Attr(info, "targetId")) is { } target)
                 {
                     if (target.Name.LocalName == "rule" && !weaponsOnly)
@@ -766,18 +802,18 @@ public static class CatalogueResolver
                 var optional = HiddenUnlessChosen(child.Link, child.Entry);
                 if (childType == "model" && _optional == 0 && !optional)
                 {
-                    var (min, max) = MinMax(child.Link, child.Entry);
+                    var (min, max) = _cache.MinMax(child.Link, child.Entry, _budget);
                     Models.Add(new ModelLine(Attr(child.Entry, "name") ?? "?", min, Math.Max(max, min), EntryPath(child.Link, child.Entry)));
-                    ModelCosts.Add(Cost(child.Link, _pointsId) ?? Cost(child.Entry, _pointsId) ?? 0);
+                    ModelCosts.Add(_cache.Cost(child.Link, child.Entry, _budget) ?? 0);
                     AddModelId(Attr(child.Entry, "id"));
-                    if (entry.Name.LocalName == "selectionEntryGroup" && HasBounds(null, entry))
+                    if (entry.Name.LocalName == "selectionEntryGroup" && _cache.HasBounds(null, entry, _budget))
                     {
                         AddModelId(Attr(entry, "id")); // a group inside a group, counted by its id
                     }
                 }
                 else if (childType == "upgrade" && type is "unit" or "model")
                 {
-                    var (min, max) = MinMax(child.Link, child.Entry);
+                    var (min, max) = _cache.MinMax(child.Link, child.Entry, _budget);
                     if (min == 0 && max > 0)
                     {
                         // an optional piece of wargear on its own (a toggle)
@@ -801,11 +837,11 @@ public static class CatalogueResolver
                         _optional--;
                     }
                 }
-                if (childType == "upgrade" && type == "unit" && Models.Count > modelsBefore && MinMax(child.Link, child.Entry) is { Min: > 0 } bundle)
+                if (childType == "upgrade" && type == "unit" && Models.Count > modelsBefore && _cache.MinMax(child.Link, child.Entry, _budget) is { Min: > 0 } bundle)
                 {
                     // models bought in fixed bundles ("2 Legion Terminators" for 20, two to four times):
                     // the unit has bundle-count times their models, each costing its share of the bundle
-                    var bundleCost = Cost(child.Link, _pointsId) ?? Cost(child.Entry, _pointsId) ?? 0;
+                    var bundleCost = _cache.Cost(child.Link, child.Entry, _budget) ?? 0;
                     for (var i = modelsBefore; i < Models.Count; i++)
                     {
                         var line = Models[i];
@@ -868,21 +904,21 @@ public static class CatalogueResolver
                 }
                 else if (Attr(option.Entry, "type") == "model" && _optional == 0)
                 {
-                    var (min, max) = MinMax(option.Link, option.Entry);
+                    var (min, max) = _cache.MinMax(option.Link, option.Entry, _budget);
                     Models.Add(new ModelLine(Attr(option.Entry, "name") ?? "?", min, Math.Max(max, min), EntryPath(option.Link, option.Entry)));
-                    ModelCosts.Add(Cost(option.Link, _pointsId) ?? Cost(option.Entry, _pointsId) ?? 0);
+                    ModelCosts.Add(_cache.Cost(option.Link, option.Entry, _budget) ?? 0);
                     AddModelId(Attr(option.Entry, "id"));
                     groupModels++;
                 }
                 Visit(option.Entry, modelOwner, depth + 1, option.Link ?? option.Entry);
             }
-            if (groupModels > 0 && ModelGroup is null && HasBounds(group.Link, group.Group))
+            if (groupModels > 0 && ModelGroup is null && _cache.HasBounds(group.Link, group.Group, _budget))
             {
-                ModelGroup = MinMax(group.Link, group.Group);
+                ModelGroup = _cache.MinMax(group.Link, group.Group, _budget);
             }
             if (options.Count > 0)
             {
-                var (min, max) = MinMax(group.Link, group.Group);
+                var (min, max) = _cache.MinMax(group.Link, group.Group, _budget);
                 var defaultId = Attr(group.Group, "defaultSelectionEntryId");
                 Groups.Add(new WargearGroup(Attr(group.Link ?? group.Group, "id") ?? "?", Attr(group.Group, "name") ?? "?", modelOwner, min, Math.Max(max, min), defaultId, options,
                     EntryPath(group.Link, group.Group)));
@@ -892,10 +928,10 @@ public static class CatalogueResolver
             {
                 Visit(inner.Group, modelOwner, depth + 1, inner.Link ?? inner.Group);
             }
-            if (Models.Count > modelsBefore && HasBounds(group.Link, group.Group))
+            if (Models.Count > modelsBefore && _cache.HasBounds(group.Link, group.Group, _budget))
             {
                 // the models are in a group inside this one (Legions Imperialis: "Models" > "Contemptor Dreadnoughts")
-                ModelGroup ??= MinMax(group.Link, group.Group);
+                ModelGroup ??= _cache.MinMax(group.Link, group.Group, _budget);
                 AddModelId(Attr(group.Group, "id"));
             }
         }
@@ -938,13 +974,14 @@ public static class CatalogueResolver
         }
 
         private WargearOption Option(XElement? link, XElement entry) =>
-            new(Attr(link ?? entry, "id") ?? "?", Attr(link ?? entry, "name") ?? Attr(entry, "name") ?? "?", Cost(link, _pointsId) ?? Cost(entry, _pointsId) ?? 0,
+            new(Attr(link ?? entry, "id") ?? "?", Attr(link ?? entry, "name") ?? Attr(entry, "name") ?? "?", _cache.Cost(link, entry, _budget) ?? 0,
                 EntryPath(link, entry));
 
         private void ReadProfiles(XElement entry, bool weaponsOnly)
         {
             foreach (var profile in Children(entry, "profiles", "profile"))
             {
+                _budget.SpendWalkStep();
                 ReadProfile(profile, weaponsOnly);
             }
         }
@@ -954,7 +991,11 @@ public static class CatalogueResolver
             var typeName = Attr(profile, "typeName") ?? _index.ProfileTypeName(Attr(profile, "profileTypeId")) ?? string.Empty;
             var name = Attr(profile, "name") ?? "?";
             var values = Children(profile, "characteristics", "characteristic")
-                .Select(c => (Attr(c, "name") ?? "?", Markup(c.Value.Trim() is { Length: > 0 } text ? text : Attr(c, "value") ?? string.Empty, " / ").Trim()))
+                .Select(c =>
+                {
+                    _budget.SpendWalkStep();
+                    return (Attr(c, "name") ?? "?", Markup(c.Value.Trim() is { Length: > 0 } text ? text : Attr(c, "value") ?? string.Empty, " / ").Trim());
+                })
                 .ToList();
             if (typeName.Contains("Weapon", StringComparison.OrdinalIgnoreCase))
             {
@@ -974,10 +1015,12 @@ public static class CatalogueResolver
             }
         }
 
+        /// <summary>The visible entries placed in <paramref name="parent"/>; every element looked at is a walk step, also the ones left out.</summary>
         private IEnumerable<(XElement? Link, XElement Entry)> ChildEntries(XElement parent)
         {
             foreach (var entry in Children(parent, "selectionEntries", "selectionEntry"))
             {
+                _budget.SpendWalkStep();
                 if (Attr(entry, "hidden") != "true")
                 {
                     yield return (null, entry);
@@ -985,6 +1028,7 @@ public static class CatalogueResolver
             }
             foreach (var link in Children(parent, "entryLinks", "entryLink"))
             {
+                _budget.SpendWalkStep();
                 if (Attr(link, "type") == "selectionEntry" && Attr(link, "hidden") != "true"
                     && _index.Get(Attr(link, "targetId")) is { } target && target.Name.LocalName == "selectionEntry" && Attr(target, "hidden") != "true")
                 {
@@ -993,10 +1037,12 @@ public static class CatalogueResolver
             }
         }
 
+        /// <summary>The visible groups placed in <paramref name="parent"/>; every element looked at is a walk step.</summary>
         private IEnumerable<(XElement? Link, XElement Group)> ChildGroups(XElement parent)
         {
             foreach (var group in Children(parent, "selectionEntryGroups", "selectionEntryGroup"))
             {
+                _budget.SpendWalkStep();
                 if (Attr(group, "hidden") != "true")
                 {
                     yield return (null, group);
@@ -1004,6 +1050,7 @@ public static class CatalogueResolver
             }
             foreach (var link in Children(parent, "entryLinks", "entryLink"))
             {
+                _budget.SpendWalkStep();
                 if (Attr(link, "type") == "selectionEntryGroup" && Attr(link, "hidden") != "true"
                     && _index.Get(Attr(link, "targetId")) is { } target && target.Name.LocalName == "selectionEntryGroup" && Attr(target, "hidden") != "true")
                 {
@@ -1018,23 +1065,6 @@ public static class CatalogueResolver
     {
         var id = Attr(entry, "id") ?? string.Empty;
         return link is not null && Attr(link, "id") is { } linkId && linkId != id ? $"{linkId}::{id}" : id;
-    }
-
-    private static bool HasBounds(XElement? link, XElement entry) =>
-        (link is null ? Enumerable.Empty<XElement>() : Children(link, "constraints", "constraint"))
-            .Concat(Children(entry, "constraints", "constraint"))
-            .Any(c => Attr(c, "field") == "selections" && Attr(c, "scope") is "parent" or null && Attr(c, "type") is "min" or "max");
-
-    /// <summary>Min and max selections from the link's or entry's own constraints (scope parent).</summary>
-    private static (int Min, int Max) MinMax(XElement? link, XElement entry)
-    {
-        var constraints = (link is null ? Enumerable.Empty<XElement>() : Children(link, "constraints", "constraint"))
-            .Concat(Children(entry, "constraints", "constraint"))
-            .Where(c => Attr(c, "field") == "selections" && Attr(c, "scope") is "parent" or null)
-            .ToList();
-        var min = constraints.Where(c => Attr(c, "type") == "min").Select(c => Int(Attr(c, "value"))).DefaultIfEmpty(0).First();
-        var max = constraints.Where(c => Attr(c, "type") == "max").Select(c => Int(Attr(c, "value"))).DefaultIfEmpty(-1).First();
-        return (Math.Max(min, 0), max < 0 ? Math.Max(min, 1) : max);
     }
 
     private static int? Cost(XElement? element, string? pointsId)

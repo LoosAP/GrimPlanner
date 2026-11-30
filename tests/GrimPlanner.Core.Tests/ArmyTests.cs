@@ -475,6 +475,31 @@ public sealed class ResolverCaseTests : IDisposable
     }
 
     [Fact]
+    public void Many_units_linking_one_huge_shared_group_are_refused_quickly()
+    {
+        // 400 units, each with three links to one shared group of 10,000 models: every unit walks the
+        // group up to its own visit limit, 8 million steps in all (10 to 20 s before the walk counted them)
+        const string min1 = "<constraints><constraint id=\"m\" field=\"selections\" scope=\"parent\" value=\"1\" type=\"min\"/></constraints>";
+        var units = string.Concat(Enumerable.Range(0, 400).Select(u =>
+            $"<selectionEntry id=\"u{u}\" name=\"U{u}\" type=\"unit\"><entryLinks>"
+            + string.Concat(Enumerable.Range(0, 3).Select(j => $"<entryLink id=\"l{u}-{j}\" name=\"G\" targetId=\"big\" type=\"selectionEntryGroup\">{min1}</entryLink>"))
+            + "</entryLinks></selectionEntry>"));
+        var models = string.Concat(Enumerable.Range(0, 10_000).Select(o => $"<selectionEntry id=\"m{o}\" name=\"M\" type=\"model\"/>"));
+        var body = $"""
+            <selectionEntries>{units}</selectionEntries>
+            <sharedSelectionEntryGroups><selectionEntryGroup id="big" name="Big"><selectionEntries>{models}</selectionEntries></selectionEntryGroup></sharedSelectionEntryGroups>
+            """;
+        var watch = global::System.Diagnostics.Stopwatch.StartNew();
+
+        var refusal = Assert.Throws<FormatException>(() => Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", body))));
+        Assert.Contains("too complex", refusal.Message); // refused by the walk's allowance, not walked to the end
+        // the refusal comes once the walk's whole allowance is spent (2.5 million steps): about 3 s in a
+        // Debug build on an idle machine, under the 5 s meant here, but more while other test classes run
+        // alongside; the bound only catches a hang
+        Assert.True(watch.ElapsedMilliseconds < 30_000, $"took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
     public void A_shared_group_linked_from_two_models_is_offered_to_both()
     {
         var body = """
@@ -535,8 +560,12 @@ public sealed class ResolverCaseTests : IDisposable
             """;
         var watch = global::System.Diagnostics.Stopwatch.StartNew();
 
-        Assert.Throws<FormatException>(() => Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", unit))));
-        Assert.True(watch.ElapsedMilliseconds < 5000, $"took {watch.ElapsedMilliseconds} ms");
+        var refusal = Assert.Throws<FormatException>(() => Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", unit))));
+        Assert.Contains("too complex", refusal.Message); // refused by the work budget, not by something else
+        // the refusal comes once the whole budget is spent (5 million checks): about 3 s in a Debug build
+        // on an idle machine, well under the 5 s meant here, but up to 10 s while other test classes run
+        // alongside; the bound only catches a hang
+        Assert.True(watch.ElapsedMilliseconds < 30_000, $"took {watch.ElapsedMilliseconds} ms");
     }
 
     [Fact]
@@ -645,6 +674,36 @@ public sealed class ResolverCaseTests : IDisposable
         try
         {
             Assert.Equal(1 + 20_000 * 5, Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", body))).Datasheets.Single().BasePoints);
+        }
+        catch (FormatException)
+        {
+            // refused as too complex is fine too; hanging is not
+        }
+        Assert.True(watch.ElapsedMilliseconds < 5000, $"took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void A_model_offered_through_many_links_is_read_once()
+    {
+        // 20,000 optional links to one model that carries 20,000 junk constraints and 20,000 junk costs
+        // before its bound and its points: read per link that is 800 million constraints and costs
+        var links = string.Concat(Enumerable.Range(0, 20_000).Select(j => $"<entryLink id=\"l{j}\" name=\"x\" type=\"selectionEntry\" targetId=\"x\"/>"));
+        var junkConstraints = string.Concat(Enumerable.Repeat("<constraint field=\"junk\" scope=\"parent\" value=\"1\" type=\"min\"/>", 20_000));
+        var junkCosts = string.Concat(Enumerable.Repeat("<cost name=\"j\" typeId=\"junk\" value=\"1\"/>", 20_000));
+        var body = $"""
+            <entryLinks><entryLink id="root" name="U" type="selectionEntry" targetId="n0"/></entryLinks>
+            <sharedSelectionEntries>
+              <selectionEntry id="n0" name="N0" type="unit"><costs><cost name="pts" typeId="pts" value="1"/></costs><entryLinks>{links}</entryLinks></selectionEntry>
+              <selectionEntry id="x" name="X" type="model"><constraints>{junkConstraints}<constraint field="selections" scope="parent" value="1" type="max"/></constraints><costs>{junkCosts}<cost name="pts" typeId="pts" value="5"/></costs></selectionEntry>
+            </sharedSelectionEntries>
+            """;
+        var watch = global::System.Diagnostics.Stopwatch.StartNew();
+
+        try
+        {
+            var sheet = Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", body))).Datasheets.Single();
+            Assert.All(sheet.Models, m => Assert.Equal((0, 1), (m.Min, m.Max))); // the bound behind the junk
+            Assert.Equal(1 + 5, sheet.PointsFor(2)); // a model past the smallest size costs the points behind the junk
         }
         catch (FormatException)
         {
