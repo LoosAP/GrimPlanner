@@ -184,6 +184,10 @@ public partial class DetailsPanel : VBoxContainer
                 bits.Add(value);
             }
         }
+        if (model.Tag(TagKeys.Scale) is { Length: > 0 } scale)
+        {
+            bits.Add(Localization.T("details.scale", char.ToUpperInvariant(scale[0]) + scale[1..]));
+        }
         return string.Join("  ·  ", bits);
     }
 

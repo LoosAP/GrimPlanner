@@ -107,8 +107,12 @@ public static class BuildStarter
         return new Result(Assemble(model, new List<PartEntry> { main }, new[] { 0 }, keyOf), LoadoutOf(main), KitLayout.PrintLayout);
     }
 
-    /// <summary>The top subfolder of a part inside its model ("" for the model root).</summary>
-    public static string LoadoutOf(PartEntry part) => part.SubFolder.Split('/')[0];
+    /// <summary>
+    /// The top subfolder of a part inside its model ("" for the model root). Version folders
+    /// ("Presuport", "Non-supported STLs", "80%") are skipped: they hold copies, not a loadout.
+    /// </summary>
+    public static string LoadoutOf(PartEntry part) =>
+        part.SubFolder.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(f => !VariantGrouper.IsVersionFolder(f)) ?? string.Empty;
 
     /// <summary>The part a loadout is built around: a complete figure, else its biggest body.</summary>
     private static PartEntry? AnchorOf(IEnumerable<PartEntry> loadout)

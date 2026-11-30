@@ -10,6 +10,9 @@
       "Bases & Bits", "Models", "Kits", "Pauldrons", "Vehicles & Walkers"
     ]
   },
+  "scales": {
+    "epic": [ "Epic 6mm", "Epic", "Legions Imperialis", "Adeptus Titanicus", "Titanicus" ]
+  },
   "rules": [
     {
       "pattern": "{faction}/{chapter}/Named Characters/{character}/{variant}",

@@ -99,7 +99,7 @@ public sealed class LibraryScanner
         var all = SafeFiles(folder, recursive: true).ToList();
         var relative = string.Join('/', segments);
         var name = ModelName(match.Tags, segments[^1]);
-        var parts = VariantGrouper.Group(folder, all.Select(f => (f.FullName, f.Length)), relative, name, CategoryOf(match.Tags));
+        var parts = VariantGrouper.Group(folder, all.Select(f => (f.FullName, f.Length)), relative, name, CategoryOf(match.Tags), SectionOf(match.Tags));
         return Finish(new ModelEntry
         {
             Id = relative,
@@ -120,7 +120,7 @@ public sealed class LibraryScanner
     {
         var relative = string.Join('/', segments.Take(segments.Count - 1).Append(file.Name));
         var name = ModelName(match.Tags, VariantGrouper.DisplayName(file.FullName));
-        var parts = VariantGrouper.Group(file.DirectoryName!, new[] { (file.FullName, file.Length) }, relative, name, CategoryOf(match.Tags));
+        var parts = VariantGrouper.Group(file.DirectoryName!, new[] { (file.FullName, file.Length) }, relative, name, CategoryOf(match.Tags), SectionOf(match.Tags));
         return Finish(new ModelEntry
         {
             Id = relative,
@@ -142,7 +142,7 @@ public sealed class LibraryScanner
             relative = string.Empty;
         }
         var id = $"unsorted:{relative}";
-        var parts = VariantGrouper.Group(folder, files, id);
+        var parts = VariantGrouper.Group(folder, files, id, section: Sections.Unsorted);
         return Finish(new ModelEntry
         {
             Id = id,
@@ -167,6 +167,9 @@ public sealed class LibraryScanner
 
     private static string CategoryOf(IReadOnlyDictionary<string, string> tags) =>
         tags.TryGetValue(TagKeys.Category, out var category) ? category : string.Empty;
+
+    private static string SectionOf(IReadOnlyDictionary<string, string> tags) =>
+        tags.TryGetValue(TagKeys.Section, out var section) ? section : string.Empty;
 
     /// <summary>Named characters read better as "Character · Variant" than by the variant folder alone.</summary>
     private static string ModelName(IReadOnlyDictionary<string, string> tags, string fallback)

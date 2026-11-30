@@ -79,7 +79,8 @@ files); only the display converts to Godot's Y-up space (`SpaceConversion`, `Spa
 each part has a transform relative to its parent, and a snapped part also records which sockets it uses, so a
 swap can snap the new part to the same place.
 
-*Starting a build.* `BuildStarter` groups a model's parts by loadout (top subfolder), reads their bounds and
+*Starting a build.* `BuildStarter` groups a model's parts by loadout (top subfolder, skipping version folders
+such as `Presuport` or `100%`), reads their bounds and
 asks `KitLayoutDetector` whether a loadout is in assembled pose (parts touch and together are not much bigger
 than the largest part). The first assembled loadout is placed as is; otherwise the build starts with the main
 part and the rest is snapped on. A saved preset of the model wins over both.

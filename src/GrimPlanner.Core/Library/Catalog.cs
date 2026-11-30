@@ -24,6 +24,8 @@ public enum VariantKind
     Standard,
     Supported,
     Headless,
+    /// <summary>A copy at another size ("80%", "_RESIZED") of a file that also exists at the original size.</summary>
+    Scaled,
 }
 
 public enum FileKind
@@ -45,6 +47,7 @@ public static class TagKeys
     public const string Character = "character";
     public const string Variant = "variant";
     public const string Model = "model";
+    public const string Scale = "scale";
 }
 
 /// <summary>Sections a model can belong to (values of the "section" tag).</summary>

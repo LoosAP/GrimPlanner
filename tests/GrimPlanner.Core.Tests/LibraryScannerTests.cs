@@ -173,16 +173,16 @@ public sealed class LibraryScannerTests : IDisposable
         _library.File("Hobby Tools/Rack/small.stl");
         _library.File("Hobby Tools/Rack/large piece.stl", big);
         _library.File("Hobby Tools/Rack/plate.3mf", new byte[100]);
-        _library.File("Hobby Tools/Kingy/King [Complete miniature].stl");
-        _library.File("Hobby Tools/Kingy/King [Body].stl", big);
-        _library.File("Hobby Tools/Hero/torso.stl");
-        _library.File("Hobby Tools/Hero/left hand with sword.stl", big);
+        _library.File("Xenos/Kingy/King [Complete miniature].stl");
+        _library.File("Xenos/Kingy/King [Body].stl", big);
+        _library.File("Xenos/Hero/torso.stl");
+        _library.File("Xenos/Hero/left hand with sword.stl", big);
 
         var catalog = Scan();
 
         Assert.Equal("large piece", Model(catalog, "Hobby Tools/Rack").MainPart!.Name);
-        Assert.Equal(PartType.FullModel, Model(catalog, "Hobby Tools/Kingy").MainPart!.Type);
-        Assert.Equal("torso", Model(catalog, "Hobby Tools/Hero").MainPart!.Name);
+        Assert.Equal(PartType.FullModel, Model(catalog, "Xenos/Kingy").MainPart!.Type);
+        Assert.Equal("torso", Model(catalog, "Xenos/Hero").MainPart!.Name);
     }
 
     [Fact]
@@ -214,5 +214,100 @@ public sealed class LibraryScannerTests : IDisposable
         Assert.Throws<FormatException>(() => LibraryLayout.Parse("""
             { "rules": [ { "pattern": "{faction}/{category:nope}/{model}" } ] }
             """));
+    }
+
+    [Fact]
+    public void Scale_folder_comes_before_the_faction_and_tags_the_model()
+    {
+        _library.File("Epic 6mm/Tyranids/Carnifex/EPIC_CARNIFEX_REDUCED.stl");
+        _library.File("Epic 6mm/Tyranids/Lictor/EPIC_LICTOR_REDUCED.stl");
+        _library.File("epic/Space Marines/Ultramarines/Rhino/hull.stl");
+        _library.File("Legions Imperialis/Space Marines/Universal/Vehicles & Walkers/Achilles.stl");
+        _library.File("Tyranids/Carnifex/body.stl");
+
+        var catalog = Scan();
+
+        var carnifex = Model(catalog, "Epic 6mm/Tyranids/Carnifex");
+        Assert.Equal("Tyranids", carnifex.Tag(TagKeys.Faction));
+        Assert.Equal("Carnifex", carnifex.Name);
+        Assert.Equal("epic", carnifex.Tag(TagKeys.Scale));
+        Assert.Equal(Sections.Faction, carnifex.Section);
+        Assert.Equal(PartType.FullModel, Assert.Single(carnifex.Parts).Type);
+        Assert.Equal("epic", Model(catalog, "Epic 6mm/Tyranids/Lictor").Tag(TagKeys.Scale));
+        var rhino = Model(catalog, "epic/Space Marines/Ultramarines/Rhino");
+        Assert.Equal("Ultramarines", rhino.Tag(TagKeys.Chapter));
+        Assert.Equal("Space Marines", rhino.Tag(TagKeys.Faction));
+        Assert.Equal("epic", rhino.Tag(TagKeys.Scale));
+        var achilles = Model(catalog, "Legions Imperialis/Space Marines/Universal/Vehicles & Walkers/Achilles.stl");
+        Assert.Equal(Sections.Universal, achilles.Section);
+        Assert.Equal("epic", achilles.Tag(TagKeys.Scale));
+        Assert.Null(Model(catalog, "Tyranids/Carnifex").Tag(TagKeys.Scale));
+        Assert.Equal(5, catalog.Models.Count);
+        Assert.DoesNotContain(catalog.Models, m => m.Tag(TagKeys.Faction) is "Epic 6mm" or "epic" or "Legions Imperialis");
+    }
+
+    [Fact]
+    public void Layout_without_scales_reads_a_scale_folder_as_a_faction()
+    {
+        _library.File("Epic 6mm/Tyranids/Carnifex/a.stl");
+        var layout = LibraryLayout.Parse("""
+            { "rules": [ { "pattern": "{faction}/{model}", "tags": { "section": "faction" } } ] }
+            """);
+
+        var model = Assert.Single(new LibraryScanner(layout).Scan(new[] { _library.Path }).Models);
+
+        Assert.Equal("Epic 6mm", model.Tag(TagKeys.Faction));
+        Assert.Null(model.Tag(TagKeys.Scale));
+    }
+
+    [Fact]
+    public void Custom_layout_puts_the_scale_folder_where_the_faction_starts()
+    {
+        _library.File("Minis/Titanicus/Necrons/Overlord/body.stl");
+        var layout = LibraryLayout.Parse("""
+            {
+              "scales": { "epic": [ "Titanicus" ], "54mm": [ "Big" ] },
+              "rules": [ { "pattern": "Minis/{faction}/{model}", "tags": { "section": "faction" } } ]
+            }
+            """);
+
+        var overlord = Assert.Single(new LibraryScanner(layout).Scan(new[] { _library.Path }).Models);
+
+        Assert.Equal("Necrons", overlord.Tag(TagKeys.Faction));
+        Assert.Equal("epic", overlord.Tag(TagKeys.Scale));
+        Assert.Equal(4, layout.MaxDepth);
+    }
+
+    [Fact]
+    public void Layout_with_a_scale_folder_listed_twice_is_rejected()
+    {
+        Assert.Throws<FormatException>(() => LibraryLayout.Parse("""
+            { "scales": { "epic": ["Epic"], "small": ["EPIC"] }, "rules": [ { "pattern": "{faction}/{model}" } ] }
+            """));
+    }
+
+    [Fact]
+    public void Hobby_tools_get_no_part_types_and_no_complete_figures()
+    {
+        _library.File("Hobby Tools/Gun+Shaker+Bottle.3mf", new byte[] { 1, 2, 3 });
+
+        var bottle = Assert.Single(Scan().Models);
+
+        Assert.Equal(PartType.Other, Assert.Single(bottle.Parts).Type);
+    }
+
+    [Fact]
+    public void Presupport_folder_copies_are_versions_of_the_plain_parts()
+    {
+        _library.File("Space Marines/Dark Angels/Pauldrons/DA Knight Shoulder Pads/DA_shoulder_1.stl");
+        _library.File("Space Marines/Dark Angels/Pauldrons/DA Knight Shoulder Pads/DA_shoulder_2.stl");
+        _library.File("Space Marines/Dark Angels/Pauldrons/DA Knight Shoulder Pads/Presuport/PRES_DA_shoulder_1.stl");
+        _library.File("Space Marines/Dark Angels/Pauldrons/DA Knight Shoulder Pads/Presuport/PRES_DA_shoulder_2.stl");
+
+        var pads = Assert.Single(Scan().Models);
+
+        Assert.Equal(2, pads.Parts.Count);
+        Assert.All(pads.Parts, p => Assert.Equal(PartType.Pauldron, p.Type));
+        Assert.All(pads.Parts, p => Assert.Equal(VariantKind.Standard, p.PreferredFile.Kind));
     }
 }

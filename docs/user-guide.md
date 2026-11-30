@@ -23,7 +23,7 @@ How folders turn into chapters, categories and characters is described in
 
 Selecting a tile shows the model's tags, size and parts. The model starts on its main part (a complete
 miniature if there is one, otherwise its body). Pick another part from the list, or another version of it
-(plain, supported, headless). **Show in folder** opens the file manager at that file.
+(plain, supported, headless, rescaled). **Show in folder** opens the file manager at that file.
 
 In the 3D view: drag with the left button to turn the model, with the right or middle button to move it,
 use the wheel to zoom, and double-click to frame it again.
