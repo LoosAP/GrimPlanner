@@ -170,6 +170,11 @@ public partial class Main : Control
                 await ToSignal(GetTree().CreateTimer(milliseconds / 2000.0), SceneTreeTimer.SignalName.Timeout);
                 _builder.SlideDemo(OS.GetCmdlineUserArgs()[slide + 1], OS.GetCmdlineUserArgs()[slide + 2]);
             }
+            if (addPart is not null)
+            {
+                await ToSignal(GetTree().CreateTimer(milliseconds / 2000.0), SceneTreeTimer.SignalName.Timeout);
+                _builder.AddPartByName(addPart);
+            }
             await SplitLater(milliseconds);
         }
         if (buildModel is not null && _builder is not null && _catalog.Models.FirstOrDefault(m => m.Name == buildModel) is { } model)

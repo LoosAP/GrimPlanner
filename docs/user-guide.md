@@ -48,7 +48,11 @@ Press **Build** on a model, or switch to the **Builder** tab.
   shoulder (never by its wrist), a separate hand to a wrist, a weapon into a hand's grip, a head to a neck, a
   backpack to the back. Where one side of the joint is an *estimated* socket, the part is only moved there, not
   turned, and then seated (a torso drops onto the hips, a helmet into its collar). A part of an assembled kit that
-  already sits where it belongs next to the kit's other parts stays where it is.
+  already sits where it belongs next to the kit's other parts stays where it is. A pauldron goes on a shoulder
+  that has none (the side its name asks for, "Pad L", else the first free one): turned so its open side faces
+  the body, started above the shoulder joint and slid in until it touches the torso. If it faces the wrong way, press
+  **Turn 90°** about Z twice. Only arms snapped to a shoulder count: on a figure started from an assembled kit the
+  arms carry no joint, so put a new pauldron in place with **Slide**.
 - **Attach:** pick a socket of another part (**To**) and one of the selected part (**With**), then **Snap**.
   **Turn** rotates the part around the joint. **Unsnap** leaves it where it is; **Remove part** deletes it
   from the build.

@@ -199,7 +199,7 @@ public partial class BuilderView : HSplitContainer
         _viewport.GuiInput += OnViewportInput;
         column.AddChild(_viewport);
 
-        _status = new Label();
+        _status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart }; // a long hint wraps instead of widening the window
         _status.AddThemeColorOverride("font_color", AppTheme.Muted);
         column.AddChild(_status);
 
@@ -1187,16 +1187,20 @@ public partial class BuilderView : HSplitContainer
         }
     }
 
-    /// <summary>Developer aid (--add-part): adds the model part with this name from the picker.</summary>
+    /// <summary>Developer aid (--add-part): adds the part with this name from the picker, this model's parts first, else the library's.</summary>
     public void AddPartByName(string name)
     {
-        _pickerScope.Select(0);
-        _pickerSearch.Text = string.Empty;
-        FillPicker();
-        var index = _pickerParts.FindIndex(p => p.Name == name);
-        if (index >= 0)
+        for (var scope = 0; scope < _pickerScope.ItemCount; scope++)
         {
-            AddPart(index);
+            _pickerScope.Select(scope);
+            _pickerSearch.Text = scope == 0 ? string.Empty : name; // the library list shows only search results
+            FillPicker();
+            var index = _pickerParts.FindIndex(p => p.Name == name);
+            if (index >= 0)
+            {
+                AddPart(index);
+                return;
+            }
         }
     }
 
@@ -1238,6 +1242,10 @@ public partial class BuilderView : HSplitContainer
             else if (AutoSnap.Choose(build, node, part.Type, n => CurrentSocketsOf(n), n => _setAside.Contains(n.Id)) is { } choice)
             {
                 await SnapChosen(build, node, choice);
+            }
+            else if (part.Type == PartType.Pauldron && await PlacePauldron(build, node, part, assets) is { } placed)
+            {
+                status = Localization.T(placed, part.Name);
             }
             else if (build.Root is { } root && root != node)
             {
@@ -1294,6 +1302,65 @@ public partial class BuilderView : HSplitContainer
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Puts a new pauldron on a shoulder that has none: the arm on the side its name asks for, else the
+    /// first free one; turned so its open side faces the body (<see cref="PauldronFit"/>), started above
+    /// and outside the arm's shoulder, slid in until it sits, and hung on the arm. Returns the status key that
+    /// says how it went, or null when there is no free arm (or the build changed meanwhile).
+    /// </summary>
+    private async Task<string?> PlacePauldron(Build build, BuildNode node, PartEntry part, PartAssets assets)
+    {
+        var wanted = SocketFinder.SideFromName(part.Name);
+        var arms = build.Nodes
+            .Where(n => n != node && n.Attachment is { ParentKind: SocketKind.ShoulderLeft or SocketKind.ShoulderRight } && n.ParentId is not null
+                && !build.Children(n).Any(c => FindPart(c.FilePath)?.Type == PartType.Pauldron))
+            .OrderByDescending(n => n.Attachment!.ParentKind == wanted)
+            .ToList();
+        if (arms.FirstOrDefault() is not { } arm || build.Find(arm.ParentId!.Value) is not { } body)
+        {
+            return null;
+        }
+        var armAssets = await _cache.Get(arm.FilePath, arm.Body);
+        var bodyAssets = await _cache.Get(body.FilePath, body.Body);
+        if (!IsInstanceValid(this) || _build != build)
+        {
+            return null;
+        }
+        var armBox = BasePlacement.WorldBounds(armAssets.Bounds(arm.Name), build.WorldTransform(arm));
+        var bodyBox = BasePlacement.WorldBounds(bodyAssets.Bounds(body.Name), build.WorldTransform(body));
+        var towardsBody = (bodyBox.Min.X + bodyBox.Max.X) / 2 < (armBox.Min.X + armBox.Max.X) / 2 ? -NVector3.UnitX : NVector3.UnitX;
+        var open = await Task.Run(() => PauldronFit.OpenSide(assets.Working));
+        if (!IsInstanceValid(this) || _build != build)
+        {
+            return null;
+        }
+        var joint = CurrentSocketsOf(body)?.FirstOrDefault(s => s.Kind == arm.Attachment!.ParentKind && s.Label == arm.Attachment.ParentLabel);
+        var shoulder = joint is null ? null : PauldronFit.ShoulderBox(armAssets.Working, build.WorldTransform(arm), Mating.Transform(joint, build.WorldTransform(body)).Position);
+        build.SetWorldTransform(node, PauldronFit.StartPose(build.WorldTransform(node), assets.Bounds(node.Name), open, shoulder ?? armBox, towardsBody));
+        var points = KitFitter.Sample(assets.Working, build.WorldTransform(node));
+        var targets = new List<(MeshData, System.Numerics.Matrix4x4)>();
+        // the arm it covers (and the hand and weapon on it) is not in the way: a pad sits against the torso,
+        // and a raised arm's elbow would stop it beside the shoulder
+        var covered = Subtree(arm);
+        foreach (var n in build.Nodes.Where(n => n != node && !covered.Contains(n)).ToList())
+        {
+            var a = await _cache.Get(n.FilePath, n.Body);
+            targets.Add((a.Working, build.WorldTransform(n)));
+        }
+        var seat = await Task.Run(() => KitFitter.Slide(points, targets, towardsBody, 25f));
+        // the user may have removed the arm or the pad while it was worked out
+        if (!IsInstanceValid(this) || _build != build || !build.Nodes.Contains(arm) || !build.Nodes.Contains(node))
+        {
+            return null;
+        }
+        if (seat is not null)
+        {
+            build.SetWorldTransform(node, build.WorldTransform(node) * System.Numerics.Matrix4x4.CreateTranslation(towardsBody * seat.Distance));
+        }
+        build.MoveUnder(node, arm);
+        return seat is null ? "builder.pauldron_not_seated" : open is null ? "builder.pauldron_unturned" : "builder.pauldron_placed";
     }
 
     /// <summary>Whether the loadout a part belongs to lies in assembled pose (measured once per session).</summary>

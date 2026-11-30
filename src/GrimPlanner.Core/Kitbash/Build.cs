@@ -112,6 +112,20 @@ public sealed class Build
         Touch();
     }
 
+    /// <summary>Hangs a node on another part without a joint (a pauldron on its arm), leaving it where it is.</summary>
+    public void MoveUnder(BuildNode node, BuildNode parent)
+    {
+        if (node == parent || IsAncestor(node, parent))
+        {
+            throw new InvalidOperationException("a part can't be attached to itself or to a part attached to it");
+        }
+        var world = WorldTransform(node);
+        node.ParentId = parent.Id;
+        node.Attachment = null;
+        node.LocalTransform = ToLocal(world, parent.Id);
+        Touch();
+    }
+
     /// <summary>Unsnaps a node but leaves it where it is in the build.</summary>
     public void Detach(BuildNode node)
     {

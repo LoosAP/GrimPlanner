@@ -183,6 +183,14 @@ public static class SocketFinder
 
     private static HashSet<string> Tokens(string partName) => new(TextTokens.Split(partName));
 
+    /// <summary>The shoulder a part's name asks for ("Arm_L", "left pauldron"), or null when it doesn't say.</summary>
+    public static SocketKind? SideFromName(string partName) => SideFromTokens(Tokens(partName));
+
+    private static SocketKind? SideFromTokens(HashSet<string> tokens) =>
+        tokens.Contains("l") || tokens.Contains("left") ? SocketKind.ShoulderLeft
+        : tokens.Contains("r") || tokens.Contains("right") ? SocketKind.ShoulderRight
+        : null;
+
     internal sealed record Region(float Area, Vector3 Centroid, Vector3 Normal, float Radius, float Roundness);
 
     /// <summary>Position of a face along its normal, relative to the part's half size in that direction.</summary>
@@ -281,9 +289,7 @@ public static class SocketFinder
     internal static List<SocketProposal> Label(List<Region> regions, PartType type, string partName, Vector3 centre, Vector3 min, Vector3 max)
     {
         var tokens = Tokens(partName);
-        var nameSide = tokens.Contains("l") || tokens.Contains("left") ? SocketKind.ShoulderLeft
-            : tokens.Contains("r") || tokens.Contains("right") ? SocketKind.ShoulderRight
-            : (SocketKind?)null;
+        var nameSide = SideFromTokens(tokens);
         var hand = IsHand(tokens, type, min, max);
         var (shoulderIndex, handIndex) = type == PartType.Arm ? ArmJoints(regions, nameSide) : (-1, -1);
         var fullBody = IsFullBody(tokens, type, min, max);
