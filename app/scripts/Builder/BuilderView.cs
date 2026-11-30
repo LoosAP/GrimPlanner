@@ -1412,7 +1412,7 @@ public partial class BuilderView : HSplitContainer
                 targets.Add((assets.Working, build.WorldTransform(n)));
             }
         }
-        var down = -NVector3.Normalize(parentInBuild.Normal);
+        var down = AutoSnap.SeatDirection(parentInBuild);
         // start a little before the joint, so a part that already sinks in can come back out
         var back = -down * 3f;
         var lifted = points.Select(p => p + back).ToList();

@@ -258,4 +258,19 @@ public sealed class AutoSnapTests
 
         Assert.Equal(arm, kit.Choose(fist, PartType.Arm)!.Parent);
     }
+
+    [Fact]
+    public void A_torso_or_head_is_seated_straight_down_even_on_slanted_hips()
+    {
+        // Legs_2A: the waist cut leans 28 degrees towards +X
+        var slanted = new Socket(SocketKind.Waist, new Vector3(-2.5f, -1.1f, 24.4f), Vector3.Normalize(new Vector3(0.48f, 0, 0.88f)), -Vector3.UnitY);
+        Assert.Equal(-Vector3.UnitZ, AutoSnap.SeatDirection(slanted));
+        Assert.Equal(-Vector3.UnitZ, AutoSnap.SeatDirection(slanted with { Kind = SocketKind.Neck }));
+        // legs added under a torso: the torso's waist looks down, so they rise into it
+        var bodyWaist = new Socket(SocketKind.Waist, new Vector3(0, 0, 25), -Vector3.UnitZ, -Vector3.UnitY);
+        Assert.Equal(Vector3.UnitZ, AutoSnap.SeatDirection(bodyWaist));
+        // other joints along the socket: a hand into a wrist that points forward
+        var wrist = new Socket(SocketKind.Hand, Vector3.Zero, -Vector3.UnitY, Vector3.UnitZ);
+        Assert.Equal(Vector3.UnitY, AutoSnap.SeatDirection(wrist));
+    }
 }

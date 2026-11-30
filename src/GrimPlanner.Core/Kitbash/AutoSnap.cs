@@ -124,6 +124,19 @@ public static class AutoSnap
     }
 
     /// <summary>
+    /// Which way a loosely snapped part is seated: at a waist or neck straight up or down towards the
+    /// parent, as a figure stands upright (a torso drops onto the hips, a head into its collar, legs
+    /// added under a torso rise into it); any other joint along the parent socket's normal. A walking
+    /// pose's hips are cut on a slant (Legs_2A: 28°), and seating along that slant slid foreign torsos
+    /// 4–9 mm sideways: in the library sweep 20 of 72 marine torsos sat off the hips, 7 of them loose
+    /// snaps that seating straight down puts back on.
+    /// </summary>
+    public static Vector3 SeatDirection(Socket parentInBuild) =>
+        parentInBuild.Kind is SocketKind.Waist or SocketKind.Neck
+            ? (parentInBuild.Normal.Z < 0 ? Vector3.UnitZ : -Vector3.UnitZ)
+            : -Vector3.Normalize(parentInBuild.Normal);
+
+    /// <summary>
     /// True when a part added from the same model as other parts of the build already touches one
     /// of them where it lies: assembled kits are exported in place, and snapping would move it away.
     /// Only for a loadout in assembled pose (see <see cref="LoadoutIsAssembled"/>): parts of a print
