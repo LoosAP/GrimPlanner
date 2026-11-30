@@ -1337,8 +1337,13 @@ public partial class BuilderView : HSplitContainer
             return null;
         }
         var joint = CurrentSocketsOf(body)?.FirstOrDefault(s => s.Kind == arm.Attachment!.ParentKind && s.Label == arm.Attachment.ParentLabel);
-        var shoulder = joint is null ? null : PauldronFit.ShoulderBox(armAssets.Working, build.WorldTransform(arm), Mating.Transform(joint, build.WorldTransform(body)).Position);
+        NVector3? jointAt = joint is null ? null : Mating.Transform(joint, build.WorldTransform(body)).Position;
+        var shoulder = jointAt is { } at ? PauldronFit.ShoulderBox(armAssets.Working, build.WorldTransform(arm), at) : null;
         build.SetWorldTransform(node, PauldronFit.StartPose(build.WorldTransform(node), assets.Bounds(node.Name), open, shoulder ?? armBox, towardsBody));
+        // never past the joint: a pad over a raised arm would otherwise glide along the torso's top into the chest
+        float? limit = jointAt is { } j
+            ? MathF.Min(25f, PauldronFit.SlideLimit(BasePlacement.WorldBounds(assets.Bounds(node.Name), build.WorldTransform(node)), j, towardsBody))
+            : null;
         var points = KitFitter.Sample(assets.Working, build.WorldTransform(node));
         var targets = new List<(MeshData, System.Numerics.Matrix4x4)>();
         // the arm it covers (and the hand and weapon on it) is not in the way: a pad sits against the torso,
@@ -1349,18 +1354,19 @@ public partial class BuilderView : HSplitContainer
             var a = await _cache.Get(n.FilePath, n.Body);
             targets.Add((a.Working, build.WorldTransform(n)));
         }
-        var seat = await Task.Run(() => KitFitter.Slide(points, targets, towardsBody, 25f));
+        var seat = await Task.Run(() => KitFitter.Slide(points, targets, towardsBody, limit ?? 25f));
         // the user may have removed the arm or the pad while it was worked out
         if (!IsInstanceValid(this) || _build != build || !build.Nodes.Contains(arm) || !build.Nodes.Contains(node))
         {
             return null;
         }
-        if (seat is not null)
+        // touching nothing before the joint, it still goes to the joint: that is where pads sit
+        if ((seat?.Distance ?? limit) is { } travel)
         {
-            build.SetWorldTransform(node, build.WorldTransform(node) * System.Numerics.Matrix4x4.CreateTranslation(towardsBody * seat.Distance));
+            build.SetWorldTransform(node, build.WorldTransform(node) * System.Numerics.Matrix4x4.CreateTranslation(towardsBody * travel));
         }
         build.MoveUnder(node, arm);
-        return seat is null ? "builder.pauldron_not_seated" : open is null ? "builder.pauldron_unturned" : "builder.pauldron_placed";
+        return seat is null && limit is null ? "builder.pauldron_not_seated" : open is null ? "builder.pauldron_unturned" : "builder.pauldron_placed";
     }
 
     /// <summary>Whether the loadout a part belongs to lies in assembled pose (measured once per session).</summary>

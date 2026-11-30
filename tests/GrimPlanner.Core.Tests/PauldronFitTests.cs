@@ -110,6 +110,21 @@ public sealed class PauldronFitTests
         Assert.Null(PauldronFit.ShoulderBox(arm, world, new Vector3(100, 100, 100)));
     }
 
+    [Fact]
+    public void A_pad_may_slide_only_a_millimetre_past_the_shoulder_joint()
+    {
+        var joint = new Vector3(5, 0, 36);
+        // left arm: the pad comes in towards −X, its inner edge at x = 16
+        var left = new PartBounds("pad", new Vector3(16, -5, 30), new Vector3(23, 5, 40));
+        Assert.Equal(16 - 5 + PauldronFit.PastJointMm, PauldronFit.SlideLimit(left, joint, -Vector3.UnitX), 3);
+        // right arm: towards +X, inner edge at x = −6 with the joint at −5
+        var right = new PartBounds("pad", new Vector3(-13, -5, 30), new Vector3(-6, 5, 40));
+        Assert.Equal(1 + PauldronFit.PastJointMm, PauldronFit.SlideLimit(right, new Vector3(-5, 0, 36), Vector3.UnitX), 3);
+        // already past it: no slide at all
+        var deep = new PartBounds("pad", new Vector3(2, -5, 30), new Vector3(9, 5, 40));
+        Assert.Equal(0, PauldronFit.SlideLimit(deep, joint, -Vector3.UnitX));
+    }
+
     [Theory]
     [InlineData("Primaris Pad L", SocketKind.ShoulderLeft)]
     [InlineData("left pauldron", SocketKind.ShoulderLeft)]

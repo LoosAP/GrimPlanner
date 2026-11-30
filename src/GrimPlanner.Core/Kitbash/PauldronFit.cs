@@ -17,6 +17,13 @@ public static class PauldronFit
     public const float AboveArmMm = 1.5f;
     /// <summary>How far outside the arm the pad starts its slide.</summary>
     public const float OutsideArmMm = 6f;
+    /// <summary>
+    /// How far past the shoulder joint the pad's inner edge may slide. A pad started over a raised
+    /// arm rides high, glides along the top of the torso and keeps finding contact there; in the
+    /// library sweep 120 of 1104 placements sank 4–11 mm into the chest. Pads that seat well stop
+    /// within about a millimetre of the joint.
+    /// </summary>
+    public const float PastJointMm = 1f;
     private const int RaysPerSide = 7;
     /// <summary>The open side must beat the others by this share of the pad's size, else it is unclear.</summary>
     private const float ClearMargin = 0.02f;
@@ -103,6 +110,16 @@ public static class PauldronFit
             (arm.Min.Y + arm.Max.Y) / 2 - (box.Min.Y + box.Max.Y) / 2,
             arm.Max.Z + AboveArmMm - box.Max.Z);
         return turned * Matrix4x4.CreateTranslation(shift);
+    }
+
+    /// <summary>
+    /// How far the pad (its build-space box <paramref name="pad"/>) may slide along <paramref name="towardsBody"/>
+    /// before its inner edge passes <see cref="PastJointMm"/> beyond the shoulder joint; 0 when it is already there.
+    /// </summary>
+    public static float SlideLimit(PartBounds pad, Vector3 joint, Vector3 towardsBody)
+    {
+        var inner = towardsBody.X < 0 ? pad.Min.X : pad.Max.X;
+        return MathF.Max(0, (inner - joint.X) * -MathF.Sign(towardsBody.X) + PastJointMm);
     }
 
     /// <summary>How far from the shoulder joint the arm counts as its shoulder (a Primaris shoulder ball is about 10 mm across).</summary>
