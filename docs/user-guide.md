@@ -123,18 +123,32 @@ in the guide.
 
 ## Army
 
-The **Army** tab plans lists.
+The **Army** tab plans lists for three games: Warhammer 40,000, Epic Armageddon and Legions Imperialis
+(the last two can be switched off in Settings). Each list belongs to one game; its name shows next to the
+list's name and in the saved lists.
 
-- **Game data…** first: **Download** fetches the zip at the source address, by default the community
-  40kdc-data export for Warhammer 40,000 (11th edition) ("Powered by 40kdc-data" links to its site). **Import folder…** / **Import zip…** take `.gst` and
-  `.cat` files you already have (another game system, or a newer export); each import keeps its own folder,
-  and importing the same folder again replaces it. Downloading again updates the data.
-- **New** starts a list; pick the army (catalogue) and the points limit next to the name. **Save** keeps it.
+- **Game data…** first: pick the game, then **Download** fetches the zip at its source address into that
+  game's own folder. The default sources are the community 40kdc-data export for Warhammer 40,000 (11th
+  edition) ("Powered by 40kdc-data" links to its site) and the community BattleScribe data on GitHub for Epic
+  Armageddon and for Legions Imperialis. Each game keeps its own address; **Default source** puts the
+  game's default back. **Import folder…** / **Import zip…** take `.gst` and `.cat` files you already have
+  (another game system, or a newer export); each import keeps its own folder, and importing the same folder
+  again replaces it. Downloading again updates the data.
+- **New** asks which game the list is for (when more than one is on) and starts a list; pick the army
+  (catalogue) and the points limit next to the name. A game without data opens **Game data…** for it, and the
+  list starts once the data is there. **Save** keeps it.
+- Epic Armageddon datasheets are formations: their points are the formation's own cost plus the units it
+  must take (at their minimum, a choice at its default or cheapest). Larger sizes add the cheapest model the
+  formation may take, so upgrades beyond the minimum are an estimate; check totals against the army list.
 - **Datasheets:** search by name or keyword (Battleline, Character, ...); the text below shows points by
   unit size, stats, weapons and abilities. **Add** puts the unit in the list at its smallest size with its
   default wargear.
 - **Selected unit:** unit size, wargear choices, the **Library model** that stands for it (pick a named
   character for its datasheet; the link is remembered and suggested next time), a saved **Build**, notes.
+  The library model list offers models of the game's scale only: Epic Armageddon and Legions Imperialis
+  lists offer Epic-scale models (those in a scale folder such as `Epic 6mm/Tyranids/Carnifex`, which the
+  scan tags `scale` = `epic`; see library-conventions.md), Warhammer 40,000 lists only models without a
+  scale tag.
   **Duplicate** copies the unit, **Remove unit** takes it out.
 - Warnings list what is off: points over the limit, a unit size the datasheet doesn't have, a unit taken more
   often than allowed, a unit no longer in the data, and a linked build whose weapons differ from the chosen
@@ -168,6 +182,7 @@ The **Army** tab plans lists.
 | Builder | Switches the assembly feature on or off; off, its tab and buttons disappear. |
 | Painting | Switches paint mode in the builder on or off. |
 | Army planning | Switches the army tab on or off. |
+| Epic Armageddon / Legions Imperialis army lists | Switches lists for that game on or off; off, its lists, catalogues and data source are hidden (nothing is deleted). |
 | Collection status | Model and unit status, and what an army still needs. |
 | Paint inventory | My paints, "To buy" in the painting guide, the army's shopping list. |
 | Pictures of builds | The builder's **Picture…** button. |

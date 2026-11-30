@@ -5,15 +5,12 @@ namespace GrimPlanner.App.Army;
 
 /// <summary>
 /// Downloads game data (a zip of BattleScribe .gst/.cat files) at the user's request and puts it in
-/// the app's game data folder. Only https, a size cap and a time limit; the zip is checked by
-/// <see cref="GameDataImport"/>. Nothing is sent but the request itself.
+/// the app's game data folder, in the folder of its game (<see cref="GameSystem.DataFolder"/>). Only
+/// https, a size cap and a time limit; the zip is checked by <see cref="GameDataImport"/>. Nothing is
+/// sent but the request itself.
 /// </summary>
 public static class GameDataService
 {
-    /// <summary>The community 40kdc-data export for Warhammer 40,000 (11th edition), CC BY 4.0.</summary>
-    public const string DefaultSourceUrl = "https://github.com/wn-mitch/40kdc-data/releases/download/bsdata-latest/wh40k-11e-40kdc-battlescribe.zip";
-
-    public const string DownloadedFolder = "downloaded";
     public const string ImportedFolder = "imported";
 
     private static readonly HttpClient Http = CreateClient();
@@ -109,14 +106,20 @@ public static class GameDataService
         return GameDataImport.FromFolder(Path.GetDirectoryName(path)!, target);
     }
 
-    /// <summary>Every data file of every source; imported files come first, so they win on equal ids.</summary>
+    /// <summary>The folder a game's data is downloaded to.</summary>
+    public static string DownloadFolder(string gameDataFolder, GameSystem system) => Path.Combine(gameDataFolder, system.DataFolder);
+
+    /// <summary>
+    /// Every data file of every source: imported files first (so they win on equal ids), then each
+    /// game's downloaded data.
+    /// </summary>
     public static IReadOnlyList<GameDataFile> Files(string gameDataFolder)
     {
         var imported = Path.Combine(gameDataFolder, ImportedFolder);
         var folders = Directory.Exists(imported)
             ? Directory.GetDirectories(imported).Where(d => !Path.GetFileName(d).Contains(".new-") && !Path.GetFileName(d).Contains(".old-")).OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
             : Enumerable.Empty<string>();
-        return folders.Append(Path.Combine(gameDataFolder, DownloadedFolder))
+        return folders.Concat(GameSystems.All.Select(s => DownloadFolder(gameDataFolder, s)))
             .SelectMany(GameDataFiles.Scan)
             .GroupBy(f => (f.Id, f.IsGameSystem))
             .Select(g => g.First())

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GrimPlanner.Core.Army;
 
 namespace GrimPlanner.Core.Settings;
 
@@ -36,8 +37,16 @@ public sealed class AppSettings
     public bool PaintingEnabled { get; set; } = true;
     /// <summary>The army tab (lists, points, datasheets); switched off it disappears.</summary>
     public bool ArmyEnabled { get; set; } = true;
-    /// <summary>Where game data is downloaded from (a zip of .gst/.cat files); empty = the default source.</summary>
+    /// <summary>Where Warhammer 40,000 game data is downloaded from (a zip of .gst/.cat files); empty = the default source.</summary>
     public string GameDataUrl { get; set; } = string.Empty;
+    /// <summary>Army lists for Epic Armageddon; switched off, its lists and data are hidden.</summary>
+    public bool EpicArmageddonEnabled { get; set; } = true;
+    /// <summary>Where Epic Armageddon game data is downloaded from; empty = the default source.</summary>
+    public string EpicArmageddonDataUrl { get; set; } = string.Empty;
+    /// <summary>Army lists for Legions Imperialis; switched off, its lists and data are hidden.</summary>
+    public bool LegionsImperialisEnabled { get; set; } = true;
+    /// <summary>Where Legions Imperialis game data is downloaded from; empty = the default source.</summary>
+    public string LegionsImperialisDataUrl { get; set; } = string.Empty;
     /// <summary>Collection status per model and unit, and what an army still needs.</summary>
     public bool CollectionEnabled { get; set; } = true;
     /// <summary>The paints on the user's shelf and shopping lists from painting guides.</summary>
@@ -60,6 +69,38 @@ public sealed class AppSettings
     };
 
     public string ToJson() => JsonSerializer.Serialize(this, Options);
+
+    /// <summary>Whether army lists for a game are on (Warhammer 40,000 goes with the army tab itself).</summary>
+    public bool GameSystemEnabled(GameSystem system) => system.Key switch
+    {
+        GameSystems.EpicArmageddonKey => EpicArmageddonEnabled,
+        GameSystems.LegionsImperialisKey => LegionsImperialisEnabled,
+        _ => true,
+    };
+
+    /// <summary>The source address the user set for a game's data; empty = its default source.</summary>
+    public string GameDataUrlFor(GameSystem system) => system.Key switch
+    {
+        GameSystems.EpicArmageddonKey => EpicArmageddonDataUrl,
+        GameSystems.LegionsImperialisKey => LegionsImperialisDataUrl,
+        _ => GameDataUrl,
+    };
+
+    public void SetGameDataUrl(GameSystem system, string url)
+    {
+        switch (system.Key)
+        {
+            case GameSystems.EpicArmageddonKey:
+                EpicArmageddonDataUrl = url;
+                break;
+            case GameSystems.LegionsImperialisKey:
+                LegionsImperialisDataUrl = url;
+                break;
+            default:
+                GameDataUrl = url;
+                break;
+        }
+    }
 
     /// <summary>Reads settings; a missing, empty or broken file gives the defaults.</summary>
     public static AppSettings FromJson(string? json)
@@ -106,6 +147,8 @@ public sealed class AppSettings
         LibraryRoots ??= new();
         Language ??= "en";
         GameDataUrl ??= string.Empty;
+        EpicArmageddonDataUrl ??= string.Empty;
+        LegionsImperialisDataUrl ??= string.Empty;
         LibraryRoots = LibraryRoots.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         ReducedTriangles = Math.Clamp(ReducedTriangles, 5_000, 5_000_000);
         ThumbnailTriangles = Math.Clamp(ThumbnailTriangles, 2_000, 500_000);

@@ -269,7 +269,7 @@
   "army.warn.loadout_missing": "{0}: the list takes a {1} the build doesn't show.",
   "army.source": "Source (a zip of .gst/.cat files)",
   "army.download": "Download",
-  "army.default_source": "Default source (40kdc-data)",
+  "army.default_source": "Default source",
   "army.import_folder": "Import folder…",
   "army.import_zip": "Import zip…",
   "army.credit": "The default source is the community 40kdc-data export (Warhammer 40,000, 11th edition): stat lines and points with its own ability summaries, by Alpaca Software and the 40kdc contributors, under CC BY 4.0. Not affiliated with Games Workshop.",
@@ -314,5 +314,12 @@
   "collection.Printed": "Printed",
   "collection.Built": "Built",
   "collection.Painted": "Painted",
-  "army.no_list": "Open or start a list first."
+  "army.no_list": "Open or start a list first.",
+  "settings.epic_armageddon": "Epic Armageddon army lists",
+  "settings.legions_imperialis": "Legions Imperialis army lists",
+  "army.game_system": "Game",
+  "army.get_data_first": "{0} has no game data yet: download or import it, and the new list starts.",
+  "army.credit.epic-armageddon": "The default source is the community BattleScribe data for Epic Armageddon on GitHub. It is downloaded only when you ask; the repository states no licence, so GrimPlanner does not ship it. Not affiliated with Games Workshop.",
+  "army.credit.legions-imperialis": "The default source is the community BattleScribe data for Horus Heresy: Legions Imperialis on GitHub. It is downloaded only when you ask; the repository states no licence, so GrimPlanner does not ship it. Not affiliated with Games Workshop.",
+  "army.other_games": "Other imported games: {0}. Armies: {1}."
 }

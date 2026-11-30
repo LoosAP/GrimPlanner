@@ -540,6 +540,120 @@ public sealed class ResolverCaseTests : IDisposable
     }
 
     [Fact]
+    public void Shared_entries_linked_from_many_places_are_priced_once()
+    {
+        // five levels of ten required links to the same entry, the last one a required group of
+        // 10,000 models: walked path by path that is 10^4 walks of 10,000 options
+        const string min1 = "<constraints><constraint id=\"m\" field=\"selections\" scope=\"parent\" value=\"1\" type=\"min\"/></constraints>";
+        var entries = new StringBuilder();
+        for (var level = 0; level < 5; level++)
+        {
+            entries.Append($"<selectionEntry id=\"n{level}\" name=\"N{level}\" type=\"unit\"><costs><cost name=\"pts\" typeId=\"pts\" value=\"1\"/></costs><entryLinks>");
+            entries.Append(level < 4
+                ? string.Concat(Enumerable.Range(0, 10).Select(j => $"<entryLink id=\"l{level}-{j}\" name=\"x\" type=\"selectionEntry\" targetId=\"n{level + 1}\">{min1}</entryLink>"))
+                : $"<entryLink id=\"lg\" name=\"g\" type=\"selectionEntryGroup\" targetId=\"grp\">{min1}</entryLink>");
+            entries.Append("</entryLinks></selectionEntry>");
+        }
+        var options = string.Concat(Enumerable.Range(0, 10_000).Select(o => $"<selectionEntry id=\"o{o}\" name=\"O\" type=\"model\"><costs><cost name=\"pts\" typeId=\"pts\" value=\"{o + 1}\"/></costs></selectionEntry>"));
+        var body = $"""
+            <entryLinks><entryLink id="root" name="U" type="selectionEntry" targetId="n0"/></entryLinks>
+            <sharedSelectionEntries>{entries}</sharedSelectionEntries>
+            <sharedSelectionEntryGroups><selectionEntryGroup id="grp" name="Grp">{min1}<selectionEntries>{options}</selectionEntries></selectionEntryGroup></sharedSelectionEntryGroups>
+            """;
+        var watch = global::System.Diagnostics.Stopwatch.StartNew();
+
+        try
+        {
+            Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", body)));
+        }
+        catch (FormatException)
+        {
+            // refused as too complex is fine too; hanging is not
+        }
+        Assert.True(watch.ElapsedMilliseconds < 5000, $"took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void Entries_that_require_each_other_resolve_quickly_with_finite_points()
+    {
+        // A (10) must take a B, B (20) must take an A: invalid data no roster can be built from. The loop
+        // is cut where it comes back, so it is priced by whichever unit is read first, but it must end
+        const string min1 = "<constraints><constraint id=\"m\" field=\"selections\" scope=\"parent\" value=\"1\" type=\"min\"/></constraints>";
+        string Unit(string id, int points, string other) =>
+            $"<selectionEntry id=\"{id}\" name=\"{id}\" type=\"unit\"><entryLinks><entryLink id=\"l{id}\" name=\"x\" type=\"selectionEntry\" targetId=\"{other}\">{min1}</entryLink></entryLinks><costs><cost name=\"pts\" typeId=\"pts\" value=\"{points}\"/></costs></selectionEntry>";
+        var watch = global::System.Diagnostics.Stopwatch.StartNew();
+
+        var data = Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", $"<selectionEntries>{Unit("A", 10, "B")}{Unit("B", 20, "A")}</selectionEntries>")));
+
+        Assert.True(watch.ElapsedMilliseconds < 5000, $"took {watch.ElapsedMilliseconds} ms");
+        Assert.Equal(40, data.Find("A")!.BasePoints); // 10 + B (20 + A 10, cut there)
+        Assert.InRange(data.Find("B")!.BasePoints, 20, 50); // B's own 20 plus at most one round of the loop
+    }
+
+    [Fact]
+    public void A_required_loop_over_a_huge_group_of_filler_is_refused_or_quick()
+    {
+        // ten required links on each of four levels to the next shared entry; the last one requires
+        // itself and a group of one model hidden among 100,000 upgrade options that pricing skips
+        const string min1 = "<constraints><constraint id=\"m\" field=\"selections\" scope=\"parent\" value=\"1\" type=\"min\"/></constraints>";
+        var entries = new StringBuilder();
+        for (var level = 0; level < 4; level++)
+        {
+            entries.Append($"<selectionEntry id=\"n{level}\" name=\"N{level}\" type=\"unit\"><costs><cost name=\"pts\" typeId=\"pts\" value=\"1\"/></costs><entryLinks>");
+            entries.Append(level < 3
+                ? string.Concat(Enumerable.Range(0, 10).Select(j => $"<entryLink id=\"l{level}-{j}\" name=\"x\" type=\"selectionEntry\" targetId=\"n{level + 1}\">{min1}</entryLink>"))
+                : $"<entryLink id=\"self\" name=\"self\" type=\"selectionEntry\" targetId=\"n{level}\">{min1}</entryLink><entryLink id=\"lg\" name=\"g\" type=\"selectionEntryGroup\" targetId=\"grp\">{min1}</entryLink>");
+            entries.Append("</entryLinks></selectionEntry>");
+        }
+        var filler = string.Concat(Enumerable.Range(0, 100_000).Select(o => $"<selectionEntry id=\"u{o}\" name=\"U\" type=\"upgrade\"/>"));
+        var body = $"""
+            <entryLinks><entryLink id="root" name="U" type="selectionEntry" targetId="n0"/></entryLinks>
+            <sharedSelectionEntries>{entries}</sharedSelectionEntries>
+            <sharedSelectionEntryGroups><selectionEntryGroup id="grp" name="Grp">{min1}<selectionEntries><selectionEntry id="o" name="O" type="model"><costs><cost name="pts" typeId="pts" value="1"/></costs></selectionEntry>{filler}</selectionEntries></selectionEntryGroup></sharedSelectionEntryGroups>
+            """;
+        var watch = global::System.Diagnostics.Stopwatch.StartNew();
+
+        try
+        {
+            Assert.True(Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", body))).Datasheets.Single().BasePoints > 0);
+        }
+        catch (FormatException)
+        {
+            // refused as too complex is fine too; hanging is not
+        }
+        Assert.True(watch.ElapsedMilliseconds < 5000, $"took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void An_entry_reached_through_many_links_is_read_once()
+    {
+        // 20,000 required links to one entry that carries 20,000 junk constraints and 20,000 junk
+        // costs before its points: read per link that is 400 million constraints and costs
+        const string min1 = "<constraints><constraint id=\"m\" field=\"selections\" scope=\"parent\" value=\"1\" type=\"min\"/></constraints>";
+        var links = string.Concat(Enumerable.Range(0, 20_000).Select(j => $"<entryLink id=\"l{j}\" name=\"x\" type=\"selectionEntry\" targetId=\"x\">{min1}</entryLink>"));
+        var junkConstraints = string.Concat(Enumerable.Repeat("<constraint field=\"junk\" scope=\"parent\" value=\"1\" type=\"min\"/>", 20_000));
+        var junkCosts = string.Concat(Enumerable.Repeat("<cost name=\"j\" typeId=\"junk\" value=\"1\"/>", 20_000));
+        var body = $"""
+            <entryLinks><entryLink id="root" name="U" type="selectionEntry" targetId="n0"/></entryLinks>
+            <sharedSelectionEntries>
+              <selectionEntry id="n0" name="N0" type="unit"><costs><cost name="pts" typeId="pts" value="1"/></costs><entryLinks>{links}</entryLinks></selectionEntry>
+              <selectionEntry id="x" name="X" type="unit"><constraints>{junkConstraints}</constraints><costs>{junkCosts}<cost name="pts" typeId="pts" value="5"/></costs></selectionEntry>
+            </sharedSelectionEntries>
+            """;
+        var watch = global::System.Diagnostics.Stopwatch.StartNew();
+
+        try
+        {
+            Assert.Equal(1 + 20_000 * 5, Resolve("c", ("g.gst", System), ("c.cat", Catalogue("c", body))).Datasheets.Single().BasePoints);
+        }
+        catch (FormatException)
+        {
+            // refused as too complex is fine too; hanging is not
+        }
+        Assert.True(watch.ElapsedMilliseconds < 5000, $"took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
     public void A_catalogue_with_endless_conditions_is_refused()
     {
         // one option with a million category conditions, offered by many units

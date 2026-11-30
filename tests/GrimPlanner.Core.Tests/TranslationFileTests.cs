@@ -56,6 +56,21 @@ public sealed class TranslationFileTests
         }
     }
 
+    /// <summary>The game data dialog builds "army.credit." + key for every game but 40k (which uses "army.credit").</summary>
+    [Fact]
+    public void Every_game_has_a_credit_text_in_every_language()
+    {
+        foreach (var language in new[] { "en", "hu" })
+        {
+            var texts = Load(language);
+            Assert.True(texts.ContainsKey("army.credit"), $"{language}: missing army.credit");
+            foreach (var system in Army.GameSystems.All.Where(s => s != Army.GameSystems.Warhammer40k))
+            {
+                Assert.True(texts.ContainsKey("army.credit." + system.Key), $"{language}: missing army.credit.{system.Key}");
+            }
+        }
+    }
+
     /// <summary>Every literal key the app looks up (Localization.T("...")) has a text.</summary>
     [Fact]
     public void Every_key_used_in_the_app_exists()

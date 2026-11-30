@@ -269,7 +269,7 @@
   "army.warn.loadout_missing": "{0}: a lista {1} fegyvert ír, a buildben nincs.",
   "army.source": "Forrás (.gst/.cat fájlok zipben)",
   "army.download": "Letöltés",
-  "army.default_source": "Alapértelmezett forrás (40kdc-data)",
+  "army.default_source": "Alapértelmezett forrás",
   "army.import_folder": "Mappa importálása…",
   "army.import_zip": "Zip importálása…",
   "army.credit": "Az alapértelmezett forrás a közösségi 40kdc-data export (Warhammer 40,000, 11. kiadás): statok és pontok saját képességleírásokkal, az Alpaca Software és a 40kdc közreműködőinek munkája, CC BY 4.0 licenccel. Nem kapcsolódik a Games Workshophoz.",
@@ -314,5 +314,12 @@
   "collection.Printed": "Nyomtatva",
   "collection.Built": "Építve",
   "collection.Painted": "Festve",
-  "army.no_list": "Előbb nyiss meg vagy kezdj egy listát."
+  "army.no_list": "Előbb nyiss meg vagy kezdj egy listát.",
+  "settings.epic_armageddon": "Epic Armageddon seregek",
+  "settings.legions_imperialis": "Legions Imperialis seregek",
+  "army.game_system": "Játék",
+  "army.get_data_first": "A(z) {0} játékhoz még nincs adat: töltsd le vagy importáld, és utána indul az új lista.",
+  "army.credit.epic-armageddon": "Az alapértelmezett forrás az Epic Armageddon közösségi BattleScribe-adata a GitHubon. Csak kérésre töltődik le; a tároló nem jelöl meg licencet, ezért a GrimPlanner nem csomagolja. Nem kapcsolódik a Games Workshophoz.",
+  "army.credit.legions-imperialis": "Az alapértelmezett forrás a Horus Heresy: Legions Imperialis közösségi BattleScribe-adata a GitHubon. Csak kérésre töltődik le; a tároló nem jelöl meg licencet, ezért a GrimPlanner nem csomagolja. Nem kapcsolódik a Games Workshophoz.",
+  "army.other_games": "Más importált játékok: {0}. Seregek: {1}."
 }

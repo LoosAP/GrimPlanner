@@ -1,20 +1,28 @@
 using GrimPlanner.App.Services;
+using GrimPlanner.Core.Army;
 using Godot;
 
 namespace GrimPlanner.App.Army;
 
 /// <summary>
-/// Gets game data: downloads the zip at the source address (the community 40kdc-data export by
-/// default) or imports a folder or zip of .gst/.cat files the user already has.
+/// Gets game data for one game at a time: downloads the zip at the game's source address (its
+/// community data by default) into the game's own folder, or imports a folder or zip of .gst/.cat
+/// files the user already has.
 /// </summary>
 public partial class GameDataDialog : AcceptDialog
 {
+    private OptionButton _system = null!;
     private LineEdit _url = null!;
     private Label _state = null!;
     private Button _download = null!;
+    private Label _credit = null!;
+    private LinkButton _creditLink = null!;
     private FileDialog _folderDialog = null!;
     private FileDialog _zipDialog = null!;
-    private Action<string>? _saveUrl;
+    private readonly List<GameSystem> _systems = new();
+    private GameSystem _shown = GameSystems.Warhammer40k;
+    private Func<GameSystem, string>? _currentUrl;
+    private Action<GameSystem, string>? _saveUrl;
     private bool _busy;
 
     /// <summary>The game data on disk changed.</summary>
@@ -23,9 +31,15 @@ public partial class GameDataDialog : AcceptDialog
     public override void _Ready()
     {
         Title = Localization.T("army.game_data");
-        MinSize = new Vector2I(620, 300);
+        MinSize = new Vector2I(620, 340);
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", 8);
+        var systemRow = new HBoxContainer();
+        systemRow.AddChild(new Label { Text = Localization.T("army.game_system") });
+        _system = new OptionButton { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _system.ItemSelected += index => ShowSystem((int)index);
+        systemRow.AddChild(_system);
+        column.AddChild(systemRow);
         column.AddChild(new Label { Text = Localization.T("army.source") });
         var row = new HBoxContainer();
         _url = new LineEdit { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -35,7 +49,7 @@ public partial class GameDataDialog : AcceptDialog
         row.AddChild(_download);
         column.AddChild(row);
         var defaults = new Button { Text = Localization.T("army.default_source"), SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin };
-        defaults.Pressed += () => _url.Text = GameDataService.DefaultSourceUrl;
+        defaults.Pressed += () => _url.Text = _shown.DefaultSourceUrl;
         column.AddChild(defaults);
         column.AddChild(new HSeparator());
         var imports = new HBoxContainer();
@@ -48,10 +62,11 @@ public partial class GameDataDialog : AcceptDialog
         column.AddChild(imports);
         _state = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         column.AddChild(_state);
-        var credit = new Label { Text = Localization.T("army.credit"), AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        credit.AddThemeColorOverride("font_color", AppTheme.Muted);
-        column.AddChild(credit);
-        column.AddChild(new LinkButton { Text = "Powered by 40kdc-data", Uri = "https://40kdc.alpacasoft.dev" });
+        _credit = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _credit.AddThemeColorOverride("font_color", AppTheme.Muted);
+        column.AddChild(_credit);
+        _creditLink = new LinkButton();
+        column.AddChild(_creditLink);
         AddChild(column);
 
         _folderDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenDir, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true };
@@ -62,21 +77,56 @@ public partial class GameDataDialog : AcceptDialog
         AddChild(_zipDialog);
     }
 
-    public void Open(string currentUrl, Action<string> saveUrl)
+    /// <param name="systems">The games whose army lists are switched on.</param>
+    /// <param name="shown">The game to show first.</param>
+    public void Open(IReadOnlyList<GameSystem> systems, GameSystem shown, Func<GameSystem, string> currentUrl, Action<GameSystem, string> saveUrl)
     {
+        _currentUrl = currentUrl;
         _saveUrl = saveUrl;
-        _url.Text = string.IsNullOrWhiteSpace(currentUrl) ? GameDataService.DefaultSourceUrl : currentUrl;
-        ShowState();
+        _systems.Clear();
+        _systems.AddRange(systems.Count > 0 ? systems : new[] { GameSystems.Warhammer40k });
+        _system.Clear();
+        foreach (var system in _systems)
+        {
+            _system.AddItem(system.Name);
+        }
+        var index = Math.Max(0, _systems.IndexOf(shown));
+        _system.Select(index);
+        ShowSystem(index);
         PopupCentered();
     }
 
+    private void ShowSystem(int index)
+    {
+        if (index < 0 || index >= _systems.Count)
+        {
+            return;
+        }
+        _shown = _systems[index];
+        var url = _currentUrl?.Invoke(_shown);
+        _url.Text = string.IsNullOrWhiteSpace(url) ? _shown.DefaultSourceUrl : url;
+        _credit.Text = Localization.T(_shown == GameSystems.Warhammer40k ? "army.credit" : "army.credit." + _shown.Key);
+        _creditLink.Text = _shown.CreditName;
+        _creditLink.Uri = _shown.CreditUrl;
+        ShowState();
+    }
+
+    /// <summary>The shown game's system files and armies (or that it has none), then any imported game GrimPlanner doesn't know.</summary>
     private void ShowState()
     {
         var files = GameDataService.Files(AppPaths.GameDataFolder);
-        var systems = files.Where(f => f.IsGameSystem).Select(f => f.Name).ToList();
-        _state.Text = files.Count == 0
+        var mine = files.Where(f => GameSystems.For(f, files) == _shown).ToList();
+        var systems = mine.Where(f => f.IsGameSystem).Select(f => f.Name).ToList();
+        _state.Text = systems.Count == 0
             ? Localization.T("army.no_data")
-            : Localization.T("army.data_state", string.Join(", ", systems), files.Count(f => !f.IsGameSystem && !f.IsLibrary));
+            : Localization.T("army.data_state", string.Join(", ", systems), mine.Count(f => !f.IsGameSystem && !f.IsLibrary));
+        // imported games GrimPlanner doesn't know are listed on a line of their own
+        var others = files.Where(f => GameSystems.For(f, files) is null).ToList();
+        var otherSystems = others.Where(f => f.IsGameSystem).Select(f => f.Name).ToList();
+        if (otherSystems.Count > 0)
+        {
+            _state.Text += "\n" + Localization.T("army.other_games", string.Join(", ", otherSystems), others.Count(f => !f.IsGameSystem && !f.IsLibrary));
+        }
     }
 
     private async void Download()
@@ -87,16 +137,18 @@ public partial class GameDataDialog : AcceptDialog
         }
         _busy = true;
         _download.Disabled = true;
+        _system.Disabled = true;
         _state.Text = Localization.T("army.downloading");
         var url = _url.Text.Trim();
+        var system = _shown;
         try
         {
-            var count = await GameDataService.Download(url, System.IO.Path.Combine(AppPaths.GameDataFolder, GameDataService.DownloadedFolder));
+            var count = await GameDataService.Download(url, GameDataService.DownloadFolder(AppPaths.GameDataFolder, system));
             if (!IsInstanceValid(this))
             {
                 return;
             }
-            _saveUrl?.Invoke(url);
+            _saveUrl?.Invoke(system, url);
             ShowState();
             _state.Text += "  " + Localization.T("army.downloaded", count);
             Changed?.Invoke();
@@ -114,6 +166,10 @@ public partial class GameDataDialog : AcceptDialog
             if (IsInstanceValid(_download))
             {
                 _download.Disabled = false;
+            }
+            if (IsInstanceValid(_system))
+            {
+                _system.Disabled = false;
             }
         }
     }

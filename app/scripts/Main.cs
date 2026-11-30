@@ -266,9 +266,9 @@ public partial class Main : Control
         if (ArmyAvailable)
         {
             _army = new ArmyView();
-            _army.Setup(_store!, () => _catalog, () => _settings, url =>
+            _army.Setup(_store!, () => _catalog, () => _settings, (system, url) =>
             {
-                _settings.GameDataUrl = url;
+                _settings.SetGameDataUrl(system, url);
                 SaveSettings();
             });
             _army.Restore(carriedList); // a language change keeps the list being edited
@@ -652,7 +652,8 @@ public partial class Main : Control
         var builderChanged = updated.BuilderEnabled != _settings.BuilderEnabled || updated.PaintingEnabled != _settings.PaintingEnabled
             || updated.ArmyEnabled != _settings.ArmyEnabled || updated.CollectionEnabled != _settings.CollectionEnabled
             || updated.InventoryEnabled != _settings.InventoryEnabled || updated.RendersEnabled != _settings.RendersEnabled
-            || updated.ListExportEnabled != _settings.ListExportEnabled || updated.LearnedJointsEnabled != _settings.LearnedJointsEnabled;
+            || updated.ListExportEnabled != _settings.ListExportEnabled || updated.LearnedJointsEnabled != _settings.LearnedJointsEnabled
+            || updated.EpicArmageddonEnabled != _settings.EpicArmageddonEnabled || updated.LegionsImperialisEnabled != _settings.LegionsImperialisEnabled;
         _settings = updated;
         SaveSettings();
         _partCache.DisplayLimit = PreviewBudget.TriangleLimit(_settings, RenderingServer.GetVideoAdapterName());

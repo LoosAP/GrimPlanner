@@ -330,3 +330,17 @@ BattleScribe export the app downloads. GrimPlanner does not redistribute the dat
 app reads it unchanged and shows "Powered by 40kdc-data" with a link to https://40kdc.alpacasoft.dev, as the
 project asks of applications built on its data. Warhammer 40,000 is a trademark of Games Workshop Limited;
 neither GrimPlanner nor 40kdc-data is affiliated with Games Workshop.
+
+Two more default sources serve the Epic-scale games. Both are community BattleScribe data repositories on
+GitHub, and neither states a licence, so GrimPlanner does not bundle, copy or redistribute them: the app
+downloads the repository's archive only when the user presses **Download** for that game, keeps it on the
+user's machine, and reads it unchanged. The test fixtures for these games are small files written for
+GrimPlanner in the same format, not excerpts.
+
+| Game | Default source |
+|---|---|
+| Epic Armageddon | [gwitecki/wh40k-epic-armageddon](https://github.com/gwitecki/wh40k-epic-armageddon) (archive of the `master` branch) |
+| Horus Heresy: Legions Imperialis | [Blackjack-AoD/Horus-Heresy-Legions-Imperialis](https://github.com/Blackjack-AoD/Horus-Heresy-Legions-Imperialis) (archive of the `main` branch) |
+
+Both READMEs credit the BSData organisation and its contributors. Neither repository nor GrimPlanner is
+affiliated with Games Workshop.

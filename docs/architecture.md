@@ -44,6 +44,7 @@ app/ (Godot)                                src/GrimPlanner.Core/
   Painting/InventoryDialog  my paints        Army/ArmyList, ArmyCheck  lists, points, warnings
                                              Army/GameDataImport     zip/folder import with caps
                                              Army/ListExport         text, PDF, BattleScribe roster
+                                             Army/GameSystems        known games, sources, scale
                                              Collection/             status, progress, shopping list
                                              Export/SimplePdf        text-only PDF writer
 ```
@@ -133,22 +134,46 @@ renderer has no decal nodes). The bundled paints come from the MIT-licensed mini
 (`scripts/import_paints.py`); chapter schemes are `Painting/schemes.json`, where each chapter lists only what
 differs from the default scheme.
 
-**Army planning.** Game data stays in BattleScribe's XML format on disk (`gamedata/downloaded`,
-`gamedata/imported/<name>`). `GameDataFiles` reads only the root element to list systems and catalogues;
+**Army planning.** Game data stays in BattleScribe's XML format on disk: each known game downloads
+into its own folder (`gamedata/downloaded` for Warhammer 40,000, where it always was, so existing data and
+lists need no move; `gamedata/epic-armageddon`, `gamedata/legions-imperialis`), imports go to
+`gamedata/imported/<name>`. `GameSystems` (Core/Army) lists the known games: key, default source,
+data folder, the model scale (`""` or `epic`, matched against the models' `scale` tag) and the ids and
+full names of their `.gst` files (a name counts only whole: Kill Team is not 40k). A catalogue belongs
+to the game of its game system file; a list to the game
+of the `SystemId`/`SystemName` in its JSON body (no schema change), and a list saved before v0.7 without
+one to the game of its catalogue, or else Warhammer 40,000. Settings hold one switch and one source address
+per extra game (`EpicArmageddonEnabled`, `EpicArmageddonDataUrl`, ...; 40k keeps `GameDataUrl`).
+`GameDataFiles` reads only the root element to list systems and catalogues;
 DTDs and external entities are refused and sizes are capped (zipped files are copied out with a hard cap).
 When a list opens, `CatalogueResolver` loads its catalogue, the catalogues it links to and the game system,
 indexes every entry, group, profile and rule by id, and walks the units offered at the root (including roots
 imported from linked catalogues).
 
-- *Points* are worked out for every unit size: the cost of the type named "pts", then each points
-  modifier in order (set, increment, decrement, repeats per so many models) whose conditions hold. A
-  condition is evaluated when it is about the unit's number of models or about the army's catalogue ("the
-  primary catalogue is X", true for the army's catalogue and those it imports), so allied units cost what
-  they cost in that army; conditions about the rest of the roster count as not met.
-- *Sizes* run from the model lines' min/max, clamped by the bounds of the group the models are chosen in;
+- *Points* are worked out for every unit size: the cost of the type named "pts" or "points" (invisible
+  direction marks in the name are ignored; Legions Imperialis has them), then each points modifier in order
+  (set, increment, decrement, repeats per so many models) whose conditions hold. A condition is evaluated
+  when it is about the unit's number of models (by "model", by the id of one of its model entries, or by the
+  bounded group they are chosen in) or about the army's catalogue ("the primary catalogue is X", true for the
+  army's catalogue and those it imports), so allied units cost what they cost in that army; conditions about
+  the rest of the roster count as not met. On top come the models and units the unit must take, at their
+  minimum (a group by its default or cheapest choice), and required upgrades: Epic formations are priced by
+  their contents. Each model past the smallest size adds the cheapest addable model's cost (Legions
+  Imperialis knights); models bought in bundles ("2 Legion Terminators" for 20) count each model and cost
+  their share. In 40k data models cost nothing and units are priced themselves, so this adds nothing there.
+- *Older files* (BattleScribe 2.00, the Epic Armageddon data): costs by `costTypeId`, profiles by
+  `profileTypeId` (the name comes from the profile types), characteristic values in a `value` attribute and
+  the category in `categoryEntryId` are read like the current forms. `<BR>` in values becomes " / " and
+  simple HTML tags are dropped. A "max -1" selection limit is no limit.
+- *Points limit:* the limit of the first force entry (the one a list is built in), else the cost type's
+  `defaultCostLimit` (Legions Imperialis: 3000), else 2000.
+- *Sizes* run from the model lines' min/max, clamped by the bounds of the group the models are chosen in
+  (also when they sit in a group inside it); models in a group hidden by a modifier (Legions Imperialis
+  "Dedicated Transports") are not the unit's own and are not counted;
   the sizes offered are where the price changes (a change written as "previous size + 1" stands for the top
   of its band: 10 or 20 Necron Warriors).
-- *Wargear* groups with their defaults, profiles by type (Unit, weapons, abilities) and selection limits
+- *Wargear* groups with their defaults, profiles by type (Unit, War Engine, Structure, Detachment for
+  stats; weapons; abilities and special rules) and selection limits
   per force or roster. Entries marked hidden are left out; "hidden" modifiers whose conditions are only
   about the unit's own categories or entry are evaluated (enhancements appear on characters only).
 - *Hostile data:* XML deeper than 64 levels is refused before it is parsed; condition nesting is capped;

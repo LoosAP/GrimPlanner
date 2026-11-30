@@ -13,14 +13,16 @@ namespace GrimPlanner.App.Army;
 /// <summary>
 /// The army tab: saved lists on the left; the open list in the middle (units, points, warnings);
 /// on the right the catalogue's datasheets and the selected unit (size, wargear, the library model and
-/// build that stand for it). Lists are never blocked: problems show as warnings.
+/// build that stand for it). Lists are never blocked: problems show as warnings. Each list belongs to
+/// one game (Warhammer 40,000, Epic Armageddon, Legions Imperialis or an imported one) and offers
+/// only that game's catalogues and library models of its scale.
 /// </summary>
 public partial class ArmyView : HSplitContainer
 {
     private KitbashStore _store = null!;
     private Func<Catalog> _catalog = null!;
     private Func<AppSettings> _settings = null!;
-    private Action<string> _saveGameDataUrl = null!;
+    private Action<GameSystem, string> _saveGameDataUrl = null!;
 
     private IReadOnlyList<GameDataFile> _files = Array.Empty<GameDataFile>();
     private ArmyData? _data;
@@ -28,7 +30,13 @@ public partial class ArmyView : HSplitContainer
     private ArmyList? _list;
     private ListUnit? _unit;
     private readonly List<Datasheet> _shownSheets = new();
+    /// <summary>The catalogues of the open list's game.</summary>
     private readonly List<GameDataFile> _catalogues = new();
+    /// <summary>The catalogues of every game that is switched on.</summary>
+    private readonly List<GameDataFile> _allCatalogues = new();
+    private readonly List<SystemChoice> _choices = new();
+    /// <summary>A game the user was sent to get data for, to start a list in once it is there.</summary>
+    private SystemChoice? _pending;
     private readonly List<ArmySummary> _savedLists = new();
     private readonly List<BuildSummary> _builds = new();
     private readonly List<ModelEntry> _models = new();
@@ -37,6 +45,8 @@ public partial class ArmyView : HSplitContainer
 
     private ItemList _lists = null!;
     private LineEdit _name = null!;
+    private Label _systemName = null!;
+    private PopupMenu _newMenu = null!;
     private OptionButton _catalogue = null!;
     private SpinBox _limit = null!;
     private Tree _units = null!;
@@ -62,7 +72,7 @@ public partial class ArmyView : HSplitContainer
     private InventoryDialog? _inventory;
     private RichTextLabel? _shoppingText;
 
-    public void Setup(KitbashStore store, Func<Catalog> catalog, Func<AppSettings> settings, Action<string> saveGameDataUrl)
+    public void Setup(KitbashStore store, Func<Catalog> catalog, Func<AppSettings> settings, Action<GameSystem, string> saveGameDataUrl)
     {
         _store = store;
         _catalog = catalog;
@@ -105,7 +115,23 @@ public partial class ArmyView : HSplitContainer
         }
         _dataDialog = new GameDataDialog();
         _dataDialog.Changed += ReloadFiles;
+        _dataDialog.VisibilityChanged += () =>
+        {
+            if (!_dataDialog.Visible)
+            {
+                _pending = null; // closed without getting the data
+            }
+        };
         AddChild(_dataDialog);
+        _newMenu = new PopupMenu();
+        _newMenu.IdPressed += id =>
+        {
+            if (id >= 0 && id < _choices.Count)
+            {
+                StartList(_choices[(int)id]);
+            }
+        };
+        AddChild(_newMenu);
         ReloadFiles();
         RefreshLists();
         ShowList();
@@ -117,13 +143,14 @@ public partial class ArmyView : HSplitContainer
     /// </summary>
     public async void Demo(string catalogue)
     {
-        NewList();
-        var index = _catalogues.FindIndex(c => c.Name.Contains(catalogue, StringComparison.OrdinalIgnoreCase));
-        if (index < 0)
+        var found = _allCatalogues.FirstOrDefault(c => c.Name.Contains(catalogue, StringComparison.OrdinalIgnoreCase));
+        if (found is null)
         {
             _status.Text = $"no catalogue matching {catalogue}";
             return;
         }
+        StartList(ChoiceOf(found));
+        var index = _catalogues.FindIndex(c => c.Id == found.Id);
         _catalogue.Select(index);
         ChooseCatalogue(index);
         for (var wait = 0; wait < 100 && _data is null; wait++)
@@ -325,8 +352,8 @@ public partial class ArmyView : HSplitContainer
         row.AddChild(SmallButton("builder.new", NewList));
         box.AddChild(row);
         box.AddChild(new HSeparator());
-        box.AddChild(SmallButton("army.game_data", () => _dataDialog.Open(_settings().GameDataUrl, _saveGameDataUrl)));
-        var credit = new LinkButton { Text = "Powered by 40kdc-data", Uri = "https://40kdc.alpacasoft.dev" };
+        box.AddChild(SmallButton("army.game_data", () => OpenGameData(_list is null ? GameSystems.Warhammer40k : ChoiceOf(_list).Known ?? GameSystems.Warhammer40k)));
+        var credit = new LinkButton { Text = GameSystems.Warhammer40k.CreditName, Uri = GameSystems.Warhammer40k.CreditUrl };
         box.AddChild(credit);
         return Wrap(box);
     }
@@ -345,6 +372,9 @@ public partial class ArmyView : HSplitContainer
             }
         };
         bar.AddChild(_name);
+        _systemName = new Label();
+        _systemName.AddThemeColorOverride("font_color", AppTheme.Muted);
+        bar.AddChild(_systemName);
         _catalogue = new OptionButton { CustomMinimumSize = new Vector2(220, 0), ClipText = true };
         _catalogue.ItemSelected += index => ChooseCatalogue((int)index);
         bar.AddChild(_catalogue);
@@ -498,23 +528,61 @@ public partial class ArmyView : HSplitContainer
 
     // ---------- lists ----------
 
+    /// <summary>The saved lists of the games that are switched on, each with its game.</summary>
     private void RefreshLists()
     {
         _savedLists.Clear();
-        _savedLists.AddRange(_store.ListArmyLists());
         _lists.Clear();
-        foreach (var summary in _savedLists)
+        foreach (var summary in _store.ListArmyLists())
         {
-            _lists.AddItem($"{summary.Name}  ·  {summary.CatalogueName}");
+            // the summary row has no game; the list itself records it
+            var choice = _store.GetArmyList(summary.Id) is { } list ? ChoiceOf(list) : null;
+            if (choice is not null && !Enabled(choice))
+            {
+                continue;
+            }
+            _savedLists.Add(summary);
+            _lists.AddItem(choice is null ? $"{summary.Name}  ·  {summary.CatalogueName}" : $"{summary.Name}  ·  {summary.CatalogueName}  ·  {choice.DisplayName}");
         }
     }
 
+    /// <summary>A new list: for the only game there is, or for the game the user picks.</summary>
     private void NewList()
     {
-        var catalogue = _catalogues.FirstOrDefault();
+        var choices = Choices();
+        if (choices.Count == 1)
+        {
+            StartList(choices[0]);
+            return;
+        }
+        _choices.Clear();
+        _choices.AddRange(choices);
+        _newMenu.Clear();
+        for (var i = 0; i < _choices.Count; i++)
+        {
+            var hasData = CataloguesOf(_choices[i]).Any();
+            _newMenu.AddItem(hasData ? _choices[i].DisplayName : $"{_choices[i].DisplayName}  ({Localization.T("army.download")})", i);
+        }
+        _newMenu.Popup(new Rect2I(DisplayServer.MouseGetPosition(), Vector2I.Zero));
+    }
+
+    /// <summary>Starts a list for a game; without its data, the game data dialog opens for it first.</summary>
+    private void StartList(SystemChoice choice)
+    {
+        var catalogues = CataloguesOf(choice).ToList();
+        if (catalogues.Count == 0 && choice.Known is { } known)
+        {
+            OpenGameData(known);
+            _pending = choice;
+            _status.Text = Localization.T("army.get_data_first", known.Name);
+            return;
+        }
+        var catalogue = catalogues.FirstOrDefault();
         _list = new ArmyList
         {
             Name = Localization.T("army.untitled"),
+            SystemId = choice.SystemId,
+            SystemName = choice.Name,
             CatalogueId = catalogue?.Id ?? string.Empty,
             CatalogueName = catalogue?.Name ?? string.Empty,
         };
@@ -522,6 +590,9 @@ public partial class ArmyView : HSplitContainer
         _limitFromData = true;
         ShowList();
     }
+
+    private void OpenGameData(GameSystem shown) =>
+        _dataDialog.Open(GameSystems.All.Where(s => _settings().GameSystemEnabled(s)).ToList(), shown, s => _settings().GameDataUrlFor(s), _saveGameDataUrl);
 
     private void OpenSaved(int index)
     {
@@ -604,12 +675,74 @@ public partial class ArmyView : HSplitContainer
     private void ReloadFiles()
     {
         _files = GameDataService.Files(AppPaths.GameDataFolder);
-        _catalogues.Clear();
-        _catalogues.AddRange(_files.Where(f => !f.IsGameSystem && !f.IsLibrary).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase));
+        _allCatalogues.Clear();
+        _allCatalogues.AddRange(_files.Where(f => !f.IsGameSystem && !f.IsLibrary && Enabled(ChoiceOf(f))).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase));
         _dataFor = null;
         _data = null;
+        if (_pending is { } pending && CataloguesOf(pending).Any())
+        {
+            _pending = null;
+            StartList(pending); // the data the new list waited for is here
+            return;
+        }
         ShowList();
     }
+
+    // ---------- games ----------
+
+    /// <summary>A game a list can be for: a known one (<see cref="GameSystems"/>) or one the user imported.</summary>
+    private sealed record SystemChoice(GameSystem? Known, string SystemId, string Name)
+    {
+        public string Key => Known is null ? "imported:" + SystemId : Known.Key;
+        public string DisplayName => Known?.Name ?? Name;
+    }
+
+    /// <summary>The game a game data file belongs to.</summary>
+    private SystemChoice ChoiceOf(GameDataFile file)
+    {
+        var systemId = file.IsGameSystem ? file.Id : file.GameSystemId ?? string.Empty;
+        var system = _files.FirstOrDefault(f => f.IsGameSystem && f.Id == systemId);
+        var known = GameSystems.For(file, _files);
+        return known is null
+            ? new SystemChoice(null, systemId, system?.Name ?? systemId)
+            : new SystemChoice(known, system?.Id ?? known.SystemIds[0], system?.Name ?? known.Name);
+    }
+
+    /// <summary>The game of a list; one saved before its data was read is placed by its catalogue.</summary>
+    private SystemChoice ChoiceOf(ArmyList list)
+    {
+        if (string.IsNullOrEmpty(list.SystemId) && _files.FirstOrDefault(f => !f.IsGameSystem && f.Id == list.CatalogueId) is { } catalogue)
+        {
+            return ChoiceOf(catalogue);
+        }
+        var known = GameSystems.Of(list);
+        return new SystemChoice(known, list.SystemId, string.IsNullOrEmpty(list.SystemName) ? known?.Name ?? string.Empty : list.SystemName);
+    }
+
+    private bool Enabled(SystemChoice choice) => choice.Known is null || _settings().GameSystemEnabled(choice.Known);
+
+    private IEnumerable<GameDataFile> CataloguesOf(SystemChoice choice) => _allCatalogues.Where(c => ChoiceOf(c).Key == choice.Key);
+
+    /// <summary>The games a new list can be for: every known game that is switched on, then imported ones.</summary>
+    private List<SystemChoice> Choices()
+    {
+        var choices = GameSystems.All.Where(s => _settings().GameSystemEnabled(s))
+            .Select(s => _files.FirstOrDefault(f => f.IsGameSystem && GameSystems.For(f.Id, f.Name) == s) is { } file
+                ? new SystemChoice(s, file.Id, file.Name)
+                : new SystemChoice(s, s.SystemIds[0], s.Name))
+            .ToList();
+        foreach (var imported in _allCatalogues.Select(ChoiceOf).Where(c => c.Known is null))
+        {
+            if (choices.All(c => c.Key != imported.Key))
+            {
+                choices.Add(imported);
+            }
+        }
+        return choices;
+    }
+
+    /// <summary>The model scale of the open list's game ("" for normal scale).</summary>
+    private string ListScale() => _list is null ? GameSystems.NormalScale : ChoiceOf(_list).Known?.Scale ?? GameSystems.NormalScale;
 
     private async void LoadData()
     {
@@ -680,6 +813,17 @@ public partial class ArmyView : HSplitContainer
             _name.Editable = _list is not null;
             _limit.Value = _list?.PointsLimit ?? 0;
             _limit.Editable = _list is not null;
+            _catalogues.Clear();
+            if (_list is not null)
+            {
+                var choice = ChoiceOf(_list);
+                _catalogues.AddRange(CataloguesOf(choice));
+                _systemName.Text = choice.DisplayName;
+            }
+            else
+            {
+                _systemName.Text = string.Empty;
+            }
             _catalogue.Clear();
             for (var i = 0; i < _catalogues.Count; i++)
             {
@@ -699,7 +843,7 @@ public partial class ArmyView : HSplitContainer
         {
             _filling = false;
         }
-        if (_catalogues.Count == 0)
+        if (_list is null ? _allCatalogues.Count == 0 : _catalogues.Count == 0)
         {
             _status.Text = Localization.T("army.no_data");
         }
@@ -883,7 +1027,11 @@ public partial class ArmyView : HSplitContainer
             }
 
             _models.Clear();
-            _models.AddRange(_catalog().Models.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase));
+            // only models of the list's scale (the one already linked stays, whatever its scale)
+            var scale = ListScale();
+            _models.AddRange(_catalog().Models
+                .Where(m => m.Id == _unit.ModelId || GameSystems.ModelsAtScale(new[] { m }, scale).Any())
+                .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase));
             _model.Clear();
             _model.AddItem(Localization.T("army.none"), 0);
             for (var i = 0; i < _models.Count; i++)
@@ -922,14 +1070,15 @@ public partial class ArmyView : HSplitContainer
         {
             NewList();
         }
-        if (_list!.Units.Count >= ArmyList.MaxUnits)
+        if (_list is null || _list.Units.Count >= ArmyList.MaxUnits)
         {
             return;
         }
         var sheet = _shownSheets[index];
         _unit = _list.Add(sheet);
-        // a library model linked to this datasheet before (a named character) is suggested again
-        if (_store.ModelForDatasheet(_list.CatalogueId, sheet.Id) is { } modelId)
+        // a library model linked to this datasheet before (a named character) is suggested again, if it is of the list's scale
+        if (_store.ModelForDatasheet(_list.CatalogueId, sheet.Id) is { } modelId
+            && (_catalog().Models.FirstOrDefault(m => m.Id == modelId) is not { } model || GameSystems.ModelsAtScale(new[] { model }, ListScale()).Any()))
         {
             _unit.ModelId = modelId;
         }
