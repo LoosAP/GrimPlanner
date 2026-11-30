@@ -335,6 +335,30 @@ public sealed class VertexGridTests
     }
 
     [Fact]
+    public void A_bounded_search_finds_the_nearest_within_reach_or_nothing()
+    {
+        var random = new Random(11);
+        var points = Enumerable.Range(0, 3000).Select(_ => new Vector3(random.NextSingle() * 50, random.NextSingle() * 20, random.NextSingle() * 5)).ToArray();
+        var grid = new VertexGrid(points);
+
+        for (var q = 0; q < 300; q++)
+        {
+            var p = new Vector3(random.NextSingle() * 70 - 10, random.NextSingle() * 40 - 10, random.NextSingle() * 25 - 10);
+            var reach = random.NextSingle() * 3;
+            var expected = Enumerable.Range(0, points.Length).MinBy(i => Vector3.DistanceSquared(points[i], p));
+            var found = grid.Nearest(p, reach);
+            if (Vector3.Distance(points[expected], p) <= reach)
+            {
+                Assert.Equal(Vector3.Distance(points[expected], p), Vector3.Distance(points[found], p), 4);
+            }
+            else
+            {
+                Assert.Equal(-1, found);
+            }
+        }
+    }
+
+    [Fact]
     public void Empty_grid_has_no_nearest() => Assert.Equal(-1, new VertexGrid(Array.Empty<Vector3>()).Nearest(Vector3.Zero));
 
     [Fact]

@@ -60,6 +60,26 @@ public static class SmokeTest
                 var loaded = store.GetBuild(build.Id);
                 Check(loaded?.Nodes.Count == 2 && store.GetSockets(swordNode.PartKey)?.Count == 1, "kitbash store round trip");
 
+                // learned joint: teach the head onto the sword, save both halves, a fresh build puts it back
+                // (the two test files are the same tetrahedron, so they share a key: both halves go in one row)
+                var headFile = catalog.Parts.Single(p => p.Type == PartType.Head).PreferredFile.Path;
+                var taught = System.Numerics.Matrix4x4.CreateRotationZ(0.5f) * System.Numerics.Matrix4x4.CreateTranslation(3, 0, 5);
+                var joint = JointMemory.Learn(cache.KeyOf(headFile), MeshFiles.Read(headFile), taught, cache.KeyOf(sword), MeshFiles.Read(sword), System.Numerics.Matrix4x4.Identity);
+                store.SaveSockets(cache.KeyOf(sword), sword, JointMemory.Remember(store.GetSockets(cache.KeyOf(sword)), joint.Parent));
+                store.SaveSockets(cache.KeyOf(headFile), headFile, JointMemory.Remember(store.GetSockets(cache.KeyOf(headFile)), joint.Child));
+                var fresh = new Build();
+                var freshSword = fresh.Add(cache.KeyOf(sword), sword, "sword");
+                var freshHead = fresh.Add(cache.KeyOf(headFile), headFile, "head", freshSword);
+                var learned = JointMemory.Choose(fresh, freshHead, n => store.GetSockets(n.PartKey));
+                if (learned is not null)
+                {
+                    JointMemory.Apply(fresh, learned);
+                }
+                var back = fresh.WorldTransform(freshHead).Translation - taught.Translation;
+                var swordSockets = store.GetSockets(cache.KeyOf(sword));
+                Check(learned is not null && back.Length() < 1e-3f && JointMemory.IsSetUp(swordSockets) && swordSockets!.Count(JointMemory.IsJoint) == 2 && swordSockets!.Contains(socket),
+                    "learned joint round trip");
+
                 // painting: bundled catalogue and schemes, regions of a real part, a fill, colours on the mesh
                 var paints = PaintCatalog.WithBuiltIn(store.ListPaints());
                 Check(paints.All.Count > 3000 && paints.Find("citadel/macragge-blue-base") is not null, "paint catalogue");

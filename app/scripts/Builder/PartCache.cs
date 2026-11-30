@@ -105,16 +105,20 @@ public sealed class PartCache
         });
     }
 
-    /// <summary>Saved sockets of a part, or proposals when the part was never set up.</summary>
+    /// <summary>
+    /// Saved sockets of a part, or proposals when the part was never set up (with the joints it
+    /// learned, which are saved without setting it up: see <see cref="JointMemory.IsSetUp"/>).
+    /// </summary>
     public async Task<(IReadOnlyList<Socket> Sockets, bool Saved)> SocketsFor(string path, KitbashStore store, PartType type, string name, int? body = null)
     {
         var assets = await Get(path, body);
-        if (store.GetSockets(assets.Key) is { } saved)
+        var saved = store.GetSockets(assets.Key);
+        if (JointMemory.IsSetUp(saved))
         {
-            return (saved, true);
+            return (saved!, true);
         }
         var proposals = await Task.Run(() => SocketFinder.Propose(assets.Working, type, name));
-        return (proposals.Select(p => p.Socket).ToList(), false);
+        return (JointMemory.WithJoints(proposals.Select(p => p.Socket), saved), false);
     }
 
     private PartAssets Load(string path, int? body)

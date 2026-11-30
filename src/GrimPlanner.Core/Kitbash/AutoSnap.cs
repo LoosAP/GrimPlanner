@@ -162,11 +162,11 @@ public static class AutoSnap
     }
 
     /// <summary>A socket is taken when a child hangs on it, or when its own part hangs from it.</summary>
-    private static bool Taken(Build build, BuildNode candidate, Socket socket) =>
+    internal static bool Taken(Build build, BuildNode candidate, Socket socket) =>
         build.Children(candidate).Any(c => c.Attachment is { } a && a.ParentKind == socket.Kind && a.ParentLabel == socket.Label)
         || (candidate.Attachment is { } own && own.ChildKind == socket.Kind && own.ChildLabel == socket.Label);
 
-    private static bool IsBelow(Build build, BuildNode node, BuildNode ancestor)
+    internal static bool IsBelow(Build build, BuildNode node, BuildNode ancestor)
     {
         var guard = 0;
         for (var p = node.ParentId is { } id ? build.Find(id) : null; p is not null && guard++ <= build.Nodes.Count; p = p.ParentId is { } next ? build.Find(next) : null)

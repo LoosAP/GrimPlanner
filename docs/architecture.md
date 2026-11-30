@@ -29,6 +29,7 @@ app/ (Godot)                                src/GrimPlanner.Core/
    ├─ BuilderView   builds, parts, inspector Kitbash/Socket, Mating  sockets and the joint math
    ├─ BuilderScene  parts in 3D, picking     Kitbash/Build           part tree with transforms
    ├─ TransformGizmo move/rotate handles     Kitbash/SocketFinder    sockets from flat cut faces
+                                             Kitbash/JointMemory     joints taught by hand
    ├─ PartCache     loaded parts, sockets    Kitbash/KitLayout, BuildStarter  auto-assembly per loadout
    └─ SpaceGodot    file space <-> Godot     Kitbash/KitbashStore    SQLite: sockets, builds, regions, schemes, paints
   Painting/                                  Kitbash/KitbashJson     .grimunit files
@@ -87,6 +88,24 @@ part and the rest is snapped on. A saved preset of the model wins over both.
 outside of the part, merges duplicates and names them by part type and direction. Saved sockets (by part key)
 replace the proposals. Snapping uses `Mating.ChildTransform`: the child's socket lands on the parent's,
 facing it, turned by the chosen angle.
+
+*Learned joints.* Teach (`JointMemory.Learn`) turns a placement made by hand into two `Custom` sockets,
+one saved with each part, labelled `joint:<id>:parent` and `joint:<id>:child`; the id is a hash of the
+two part keys, so teaching a pair again replaces it and a part taught onto a copy of itself keeps both
+halves apart. The child socket sits where the parts meet (`Contact`: closest point pairs through
+`VertexGrid`), up along build +Z; the parent socket is that frame carried into the parent's space with
+the normal turned round. With child frame Fc, taught placement T and `Mating`'s half turn H, the parent
+frame is H·Fc·T, so `Mating.ChildTransform` gives Fc⁻¹·H·H·Fc·T = T: the placement comes back exactly,
+whatever the contact point. A part whose saved row holds only learned joints counts as not set up
+(`JointMemory.IsSetUp`): `PartCache.SocketsFor` still proposes its sockets and adds the joints, so
+teaching never freezes or drops proposals, and a row the user saved keeps its sockets with the joints
+added. `AutoSnap` never picks a `Custom` socket; when a part is added, `JointMemory.Choose` looks first
+for a free learned joint (the new part as child, or as parent of the build's root, which then hangs
+under it and stays where it is), then the usual snapping runs, then `FreeChildren` hangs parts that were
+taught onto the new one and wait beside the build (the builder's set-aside list; parts placed by hand
+stay). A swap of a part held by a learned joint (`JointMemory.Swap`) uses the new part's joint with the
+same parent part, else keeps the place without a joint: it never mates two unrelated `Custom` sockets.
+Switched off in Settings, the builder hides learned sockets (saving sockets keeps them in the store).
 
 *Picking.* Clicks are ray-cast against each part's reduced working mesh in file space (`MeshPicking`).
 

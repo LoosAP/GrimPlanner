@@ -652,7 +652,7 @@ public partial class Main : Control
         var builderChanged = updated.BuilderEnabled != _settings.BuilderEnabled || updated.PaintingEnabled != _settings.PaintingEnabled
             || updated.ArmyEnabled != _settings.ArmyEnabled || updated.CollectionEnabled != _settings.CollectionEnabled
             || updated.InventoryEnabled != _settings.InventoryEnabled || updated.RendersEnabled != _settings.RendersEnabled
-            || updated.ListExportEnabled != _settings.ListExportEnabled;
+            || updated.ListExportEnabled != _settings.ListExportEnabled || updated.LearnedJointsEnabled != _settings.LearnedJointsEnabled;
         _settings = updated;
         SaveSettings();
         _partCache.DisplayLimit = PreviewBudget.TriangleLimit(_settings, RenderingServer.GetVideoAdapterName());

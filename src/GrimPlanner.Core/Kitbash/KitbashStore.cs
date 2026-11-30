@@ -123,6 +123,16 @@ public sealed class KitbashStore : IDisposable
         }
     }
 
+    /// <summary>Forgets a part's saved sockets: it gets proposals again.</summary>
+    public bool DeleteSockets(string partKey)
+    {
+        lock (_lock)
+        {
+            using var command = Command("DELETE FROM part_sockets WHERE part_key = $key;", ("$key", partKey));
+            return command.ExecuteNonQuery() > 0;
+        }
+    }
+
     /// <summary>Saves a build; saving a preset makes it the only preset of its model.</summary>
     public void SaveBuild(Build build)
     {

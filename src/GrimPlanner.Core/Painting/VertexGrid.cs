@@ -50,8 +50,11 @@ public sealed class VertexGrid
 
     public int Count => _points.Length;
 
-    /// <summary>Index of the nearest point, or -1 for an empty grid.</summary>
-    public int Nearest(Vector3 p)
+    /// <summary>
+    /// Index of the nearest point, or -1 for an empty grid, or when no point lies within
+    /// <paramref name="maxDistance"/> (a bounded search stops there: it never scans far away).
+    /// </summary>
+    public int Nearest(Vector3 p, float maxDistance = float.MaxValue)
     {
         if (_points.Length == 0 || !float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z))
         {
@@ -62,8 +65,18 @@ public sealed class VertexGrid
         var bestDistance = float.MaxValue;
         // far enough to reach every point from wherever p is
         var maxRing = (int)Math.Min(MathF.Ceiling((Vector3.Distance(p, _origin) + _extent) / _cell) + 1, 100_000);
+        var bounded = maxDistance < float.MaxValue;
+        if (bounded)
+        {
+            maxRing = (int)Math.Min(maxRing, MathF.Ceiling(MathF.Max(maxDistance, 0) / _cell) + 1);
+        }
+        var outside = Vector3.Distance(p, Vector3.Clamp(p, _origin, _max));
+        if (bounded && outside > maxDistance)
+        {
+            return -1;
+        }
         // far outside the grid the rings are empty for a long way: a plain scan is quicker and exact
-        if (Vector3.Distance(p, Vector3.Clamp(p, _origin, _max)) > 4 * _cell)
+        if (outside > 4 * _cell && maxDistance > 16 * _cell)
         {
             for (var i = 0; i < _points.Length; i++)
             {
@@ -74,7 +87,7 @@ public sealed class VertexGrid
                     best = i;
                 }
             }
-            return best;
+            return bounded && bestDistance > maxDistance * maxDistance ? -1 : best;
         }
         for (var ring = 0; ring <= maxRing; ring++)
         {
@@ -108,7 +121,7 @@ public sealed class VertexGrid
                 break;
             }
         }
-        return best;
+        return bounded && bestDistance > maxDistance * maxDistance ? -1 : best;
     }
 
     /// <summary>Indices of the points within <paramref name="radius"/> of <paramref name="p"/>.</summary>

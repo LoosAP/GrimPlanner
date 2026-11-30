@@ -57,6 +57,18 @@ Press **Build** on a model, or switch to the **Builder** tab.
 - **Attach:** pick a socket of another part (**To**) and one of the selected part (**With**), then **Snap**.
   **Turn** rotates the part around the joint. **Unsnap** leaves it where it is; **Remove part** deletes it
   from the build.
+- **Teach:** for parts without usable sockets (modular xenos and vehicle kits have no flat cut faces). Put the
+  selected part where it belongs by hand (gizmo, **Slide**, **Turn 90°**), then press **Teach**: the app
+  remembers how it sits on the part it rests on (the closest part it touches; if it is still snapped to its
+  parent and touches it, that parent), else on its parent in the part list, and
+  hangs it there. From then on, adding the same two parts to any build puts them together the same way. A
+  part added before its partner that waits beside the build (nothing else fitted) goes on when the partner
+  arrives, as long as the build stays open: reopened, it counts as placed by hand. A part you placed by hand
+  stays where you put it. Teaching the same pair again replaces the old
+  placement. The joint shows as a *learned* socket on both parts; a part's other sockets stay as they were
+  (proposals stay proposals). **Swap selected** on a part held by a learned joint uses the new part's own
+  learned joint with that parent, else leaves it where it is, unsnapped. **Forget** drops the selected part's
+  learned joints, and their other halves on the parts of this build; parts hung by them stay where they are.
 - **Put on base:** add a base (a part of type Base) and press it: the base goes under the feet, its top at the
   figure's lowest point.
 - **Split:** some files hold a whole print plate (five helmets in one file). Select such a part and press
@@ -160,6 +172,7 @@ The **Army** tab plans lists.
 | Paint inventory | My paints, "To buy" in the painting guide, the army's shopping list. |
 | Pictures of builds | The builder's **Picture…** button. |
 | Army list export | The army tab's text, PDF and roster buttons. |
+| Learned joints | The builder's **Teach** and **Forget** buttons; off, the builder works as before: added parts no longer go to taught places and learned sockets are hidden (but kept). |
 | Printer plate width / depth | Plate size used by 3MF export. |
 
 Settings, the thumbnail cache, the builder database (`kitbash.db`: sockets, builds, region roles, your

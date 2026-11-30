@@ -54,6 +54,8 @@ public partial class BuilderView : HSplitContainer
     private ItemList _picker = null!;
     private Button _savePreset = null!;
     private Button _split = null!;
+    private Button? _teach;
+    private Button? _forget;
     private FileDialog _exportDialog = null!;
     private FileDialog _unitSaveDialog = null!;
     private FileDialog _unitOpenDialog = null!;
@@ -235,6 +237,13 @@ public partial class BuilderView : HSplitContainer
         placeRow.AddChild(SmallButton("builder.put_on_base", PutOnBase));
         placeRow.AddChild(_split = SmallButton("builder.split", SplitSelected));
         box.AddChild(placeRow);
+        if (_settings().LearnedJointsEnabled)
+        {
+            var jointRow = new HBoxContainer();
+            jointRow.AddChild(_teach = SmallButton("builder.teach", TeachJoint));
+            jointRow.AddChild(_forget = SmallButton("builder.forget", ForgetJoints));
+            box.AddChild(jointRow);
+        }
         var slideRow = new HBoxContainer();
         slideRow.AddChild(new Label { Text = Localization.T("builder.slide"), TooltipText = Localization.T("builder.slide_tip") });
         foreach (var (label, axis) in new[] { ("−X", -NVector3.UnitX), ("+X", NVector3.UnitX), ("−Y", -NVector3.UnitY), ("+Y", NVector3.UnitY), ("−Z", -NVector3.UnitZ), ("+Z", NVector3.UnitZ) })
@@ -825,6 +834,11 @@ public partial class BuilderView : HSplitContainer
         FillSocketList();
         _roll.SetValueNoSignal(_selected?.Attachment is { } a ? Mathf.RadToDeg(a.RollRadians) : 0);
         _roll.Editable = _selected?.Attachment is { Loose: false };
+        if (_teach is not null && _forget is not null)
+        {
+            _teach.Disabled = _selected?.ParentId is null;
+            _forget.Disabled = CurrentSockets()?.Any(JointMemory.IsJoint) != true;
+        }
         ShowSockets();
         _ = ShowSplit(_selected);
     }
@@ -899,7 +913,7 @@ public partial class BuilderView : HSplitContainer
         {
             var part = FindPart(node.FilePath);
             var (sockets, saved) = await _cache.SocketsFor(node.FilePath, _store, part?.Type ?? PartType.Other, node.Name, node.Body);
-            _sockets[PieceOf(node)] = (sockets.ToList(), saved);
+            _sockets[PieceOf(node)] = (Shown(sockets), saved);
             if (refresh && IsInstanceValid(this))
             {
                 ShowSelection();
@@ -910,6 +924,10 @@ public partial class BuilderView : HSplitContainer
             SetStatusText(Localization.T("status.warning", error.Message));
         }
     }
+
+    /// <summary>A part's sockets as the builder uses them: with learned joints switched off in Settings, without them.</summary>
+    private List<Socket> Shown(IEnumerable<Socket> sockets) =>
+        _settings().LearnedJointsEnabled ? sockets.ToList() : sockets.Where(s => !JointMemory.IsJoint(s)).ToList();
 
     private List<Socket>? CurrentSockets() =>
         _selected is not null && _sockets.TryGetValue(PieceOf(_selected), out var entry) ? entry.Sockets : null;
@@ -929,6 +947,7 @@ public partial class BuilderView : HSplitContainer
             {
                 null => string.Empty,
                 "estimated" => $" ({Localization.T("builder.estimated")})",
+                _ when JointMemory.IsJoint(list[i]) => $" ({Localization.T("builder.learned")})",
                 var other => $" ({other})",
             };
             _socketList.AddItem(Localization.T("socket." + list[i].Kind) + label);
@@ -982,7 +1001,8 @@ public partial class BuilderView : HSplitContainer
         {
             return;
         }
-        _store.SaveSockets(key, node.FilePath, list);
+        // learned joints hidden while switched off are kept
+        _store.SaveSockets(key, node.FilePath, _settings().LearnedJointsEnabled ? list : JointMemory.WithJoints(list, _store.GetSockets(key)));
         _sockets[PieceOf(node)] = (list, true);
         SetStatus("builder.sockets_saved");
         ShowSelection();
@@ -1002,7 +1022,8 @@ public partial class BuilderView : HSplitContainer
         {
             return;
         }
-        _sockets[PieceOf(node)] = (proposals.Select(p => p.Socket).ToList(), false);
+        // learned joints are not proposals: they stay (Forget removes them)
+        _sockets[PieceOf(node)] = (JointMemory.WithJoints(proposals.Select(p => p.Socket), CurrentSocketsOf(node)), false);
         _socketIndex = -1;
         ShowSelection();
     }
@@ -1028,6 +1049,146 @@ public partial class BuilderView : HSplitContainer
         MarkUnsaved();
         SetStatus("builder.socket_placed");
         ShowSelection();
+    }
+
+    // ---------- learned joints ----------
+
+    /// <summary>
+    /// Remembers where the selected part sits on the part it rests on (the one it touches, else its
+    /// parent), saves the joint with both parts and hangs it there: later builds that add the two
+    /// parts put them together the same way.
+    /// </summary>
+    private async void TeachJoint()
+    {
+        if (_build is null || _selected is not { ParentId: { } parentId } node || _build.Find(parentId) is not { } treeParent)
+        {
+            return;
+        }
+        var build = _build;
+        try
+        {
+            var below = Subtree(node);
+            var others = build.Nodes.Where(n => !below.Contains(n) && System.IO.File.Exists(n.FilePath)).ToList();
+            var meshes = new List<(MeshData Mesh, System.Numerics.Matrix4x4 World)>();
+            foreach (var other in others)
+            {
+                meshes.Add(((await _cache.Get(other.FilePath, other.Body)).Working, build.WorldTransform(other)));
+            }
+            var assets = await _cache.Get(node.FilePath, node.Body);
+            var world = build.WorldTransform(node);
+            // a part snapped to its parent rests on it; a part placed by hand rests on whatever it touches most closely
+            var preferred = node.Attachment is not null ? others.IndexOf(treeParent) : -1;
+            var touching = await Task.Run(() => JointMemory.Touching(assets.Working, world, meshes, preferred));
+            if (!IsInstanceValid(this) || _build != build || !build.Nodes.Contains(node))
+            {
+                return;
+            }
+            var partner = touching >= 0 ? others[touching] : treeParent;
+            if (!build.Nodes.Contains(partner) || Subtree(node).Contains(partner))
+            {
+                return;
+            }
+            var partnerAssets = await _cache.Get(partner.FilePath, partner.Body);
+            var partnerWorld = build.WorldTransform(partner);
+            world = build.WorldTransform(node);
+            LearnedJoint joint;
+            try
+            {
+                joint = await Task.Run(() => JointMemory.Learn(assets.Key, assets.Working, world, partnerAssets.Key, partnerAssets.Working, partnerWorld));
+            }
+            catch (InvalidOperationException)
+            {
+                SetStatus("builder.joint_broken"); // a placement that is not a number or has no size
+                return;
+            }
+            if (!IsInstanceValid(this) || _build != build || !build.Nodes.Contains(node) || !build.Nodes.Contains(partner) || Subtree(node).Contains(partner))
+            {
+                return;
+            }
+            RememberJoint(partner, partnerAssets.Key, joint.Parent);
+            RememberJoint(node, assets.Key, joint.Child);
+            build.Attach(node, partner, joint.Parent, joint.Child);
+            _setAside.Remove(node.Id);
+            Refresh();
+            SetStatusText(Localization.T("builder.joint_learned", node.Name, partner.Name));
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    /// <summary>Saves one half of a learned joint with a part, and adds it to the part's sockets here.</summary>
+    private void RememberJoint(BuildNode node, string key, Socket joint)
+    {
+        _store.SaveSockets(key, node.FilePath, JointMemory.Remember(_store.GetSockets(key), joint));
+        if (_sockets.TryGetValue(PieceOf(node), out var entry))
+        {
+            _sockets[PieceOf(node)] = (JointMemory.Remember(entry.Sockets, joint), entry.Saved);
+        }
+    }
+
+    /// <summary>
+    /// Forgets the selected part's learned joints, and their other halves on the parts of this
+    /// build. Parts hung by them stay where they are.
+    /// </summary>
+    private async void ForgetJoints()
+    {
+        if (_build is null || _selected is null || CurrentSockets() is not { } own)
+        {
+            return;
+        }
+        var build = _build;
+        var name = _selected.Name;
+        var ids = own.Select(JointMemory.IdOf).OfType<string>().ToHashSet();
+        if (ids.Count == 0)
+        {
+            return;
+        }
+        bool IsForgotten(string? label) => label is not null && ids.Any(id => label.StartsWith(JointMemory.LabelPrefix + id + ":", StringComparison.Ordinal));
+        try
+        {
+            foreach (var node in build.Nodes.ToList())
+            {
+                if (node.Attachment is { } a && (IsForgotten(a.ChildLabel) || IsForgotten(a.ParentLabel)) && node.ParentId is { } parentId && build.Find(parentId) is { } parent)
+                {
+                    build.MoveUnder(node, parent);
+                }
+            }
+            var pieces = build.Nodes.Where(n => CurrentSocketsOf(n)?.Any(s => JointMemory.IdOf(s) is { } id && ids.Contains(id)) == true)
+                .GroupBy(PieceOf).Select(g => g.First()).ToList();
+            foreach (var node in pieces)
+            {
+                var key = (await _cache.Get(node.FilePath, node.Body)).Key;
+                if (!IsInstanceValid(this) || _build != build)
+                {
+                    return;
+                }
+                if (_store.GetSockets(key) is { } stored)
+                {
+                    var kept = JointMemory.Forget(stored, ids);
+                    if (kept.Count == 0 && !JointMemory.IsSetUp(stored))
+                    {
+                        _store.DeleteSockets(key); // only joints were saved: the part was never set up
+                    }
+                    else
+                    {
+                        _store.SaveSockets(key, node.FilePath, kept);
+                    }
+                }
+                if (_sockets.TryGetValue(PieceOf(node), out var entry))
+                {
+                    _sockets[PieceOf(node)] = (JointMemory.Forget(entry.Sockets, ids), entry.Saved);
+                }
+            }
+            _socketIndex = -1;
+            Refresh();
+            SetStatusText(Localization.T("builder.joints_forgotten", ids.Count, name));
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
     }
 
     // ---------- snapping ----------
@@ -1230,12 +1391,20 @@ public partial class BuilderView : HSplitContainer
                 return;
             }
             var status = Localization.T("builder.added", part.Name);
-            var inPlace = await InPlaceAlready(build, node, part, assets);
+            var learnJoints = _settings().LearnedJointsEnabled;
+            var learned = learnJoints ? JointMemory.Choose(build, node, n => CurrentSocketsOf(n)) : null;
+            var inPlace = learned is null && await InPlaceAlready(build, node, part, assets);
             if (!IsInstanceValid(this) || _build != build)
             {
                 return;
             }
-            if (inPlace)
+            if (learned is not null)
+            {
+                JointMemory.Apply(build, learned);
+                _setAside.Remove(learned.Child.Id);
+                status = Localization.T("builder.joint_snapped", part.Name, (learned.Child == node ? learned.Parent : learned.Child).Name);
+            }
+            else if (inPlace)
             {
                 status = Localization.T("builder.kept_in_place", part.Name); // an assembled kit's part, exported where it belongs
             }
@@ -1257,6 +1426,20 @@ public partial class BuilderView : HSplitContainer
             if (!IsInstanceValid(this) || _build != build)
             {
                 return;
+            }
+            if (learnJoints && build.Nodes.Contains(node))
+            {
+                // parts added earlier that were taught onto this one (put aside then) hang on it now
+                var children = JointMemory.FreeChildren(build, node, n => CurrentSocketsOf(n), n => _setAside.Contains(n.Id));
+                foreach (var child in children)
+                {
+                    JointMemory.Apply(build, child);
+                    _setAside.Remove(child.Child.Id);
+                }
+                if (children.Count > 0)
+                {
+                    status += " " + Localization.T("builder.joint_children", string.Join(", ", children.Select(c => c.Child.Name)));
+                }
             }
             Select(node);
             Refresh();
@@ -1439,22 +1622,35 @@ public partial class BuilderView : HSplitContainer
         try
         {
             var assets = await _cache.Get(path);
-            var (sockets, saved) = await _cache.SocketsFor(path, _store, part.Type, part.Name);
+            var (found, saved) = await _cache.SocketsFor(path, _store, part.Type, part.Name);
             if (!IsInstanceValid(this) || _build is null || _selected is null)
             {
                 return;
             }
-            _sockets[path] = (sockets.ToList(), saved);
+            var sockets = Shown(found);
+            _sockets[path] = (sockets, saved);
             _scene.Retry(path);
             Socket? parentSocket = null;
             Socket? newOwn = null;
-            if (_selected.Attachment is { } a && _selected.ParentId is { } pid && _build.Find(pid) is { } parent
-                && _sockets.TryGetValue(PieceOf(parent), out var pe))
+            bool unsnapped;
+            if (_selected.Attachment is { } held && JointMemory.IsJoint(held.ParentLabel) && _selected.ParentId is { } heldBy && _build.Find(heldBy) is { } jointParent)
             {
-                parentSocket = pe.Sockets.FirstOrDefault(s => s.Kind == a.ParentKind && s.Label == a.ParentLabel);
-                newOwn = sockets.FirstOrDefault(s => s.Kind == a.ChildKind) ?? sockets.FirstOrDefault(s => s.Kind == a.ParentKind);
+                // hung by a learned joint: the new part's own joint with that parent part, else no joint at all
+                unsnapped = !JointMemory.Swap(_build, _selected, assets.Key, path, part.Name, CurrentSocketsOf(jointParent), sockets);
             }
-            _build.Swap(_selected, assets.Key, path, part.Name, parentSocket, newOwn);
+            else
+            {
+                if (_selected.Attachment is { } a && _selected.ParentId is { } pid && _build.Find(pid) is { } parent
+                    && _sockets.TryGetValue(PieceOf(parent), out var pe))
+                {
+                    parentSocket = pe.Sockets.FirstOrDefault(s => s.Kind == a.ParentKind && s.Label == a.ParentLabel);
+                    // a learned joint's half only goes with its own partner (JointMemory.Swap)
+                    var plain = sockets.Where(s => !JointMemory.IsJoint(s)).ToList();
+                    newOwn = plain.FirstOrDefault(s => s.Kind == a.ChildKind) ?? plain.FirstOrDefault(s => s.Kind == a.ParentKind);
+                }
+                _build.Swap(_selected, assets.Key, path, part.Name, parentSocket, newOwn);
+                unsnapped = newOwn is null && _selected.Attachment is not null;
+            }
             if (_selected.Paint is { } oldPaint)
             {
                 // fills, strokes and decals were placed on the old part's mesh; only auto carries over
@@ -1463,7 +1659,7 @@ public partial class BuilderView : HSplitContainer
             _scene.Sync(_build, _cache, frame: false);
             Select(_selected);
             Refresh();
-            SetStatusText(Localization.T(newOwn is null && _selected.Attachment is not null ? "builder.swapped_unsnapped" : "builder.swapped", part.Name));
+            SetStatusText(Localization.T(unsnapped ? "builder.swapped_unsnapped" : "builder.swapped", part.Name));
         }
         catch (Exception error)
         {
@@ -1603,9 +1799,10 @@ public partial class BuilderView : HSplitContainer
                     continue;
                 }
                 node.FilePath = found;
-                if (_store.GetSockets(node.PartKey) is null && unit.Sockets.TryGetValue(node.PartKey, out var sockets))
+                // a part that only learned joints here was not set up: it takes the unit's sockets and keeps its joints
+                if (_store.GetSockets(node.PartKey) is var stored && !JointMemory.IsSetUp(stored) && unit.Sockets.TryGetValue(node.PartKey, out var sockets))
                 {
-                    _store.SaveSockets(node.PartKey, found, sockets);
+                    _store.SaveSockets(node.PartKey, found, JointMemory.WithJoints(sockets, stored));
                 }
             }
             if (!IsInstanceValid(this))

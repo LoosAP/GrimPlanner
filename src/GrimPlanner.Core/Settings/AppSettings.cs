@@ -46,6 +46,8 @@ public sealed class AppSettings
     public bool RendersEnabled { get; set; } = true;
     /// <summary>Exporting army lists as text, PDF and BattleScribe rosters.</summary>
     public bool ListExportEnabled { get; set; } = true;
+    /// <summary>Joints taught in the builder (Teach): an added part goes where it was taught on another.</summary>
+    public bool LearnedJointsEnabled { get; set; } = true;
     /// <summary>Printer plate size for 3MF export, in millimetres.</summary>
     public int PlateWidthMm { get; set; } = 256;
     public int PlateDepthMm { get; set; } = 256;
