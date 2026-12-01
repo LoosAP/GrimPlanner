@@ -5,13 +5,38 @@ namespace GrimPlanner.Core.Mesh;
 
 /// <summary>
 /// Writes parts as one binary STL, each placed by its own transform: a build exported assembled, as it
-/// stands in the builder. The triangles are only gathered into one file, not joined; slicers merge
-/// overlapping shells of one object when they slice. The result sits on z = 0.
+/// stands in the builder, or its parts laid out side by side for printing. The triangles are only
+/// gathered into one file, not joined; slicers merge overlapping shells of one object when they slice.
+/// The result sits on z = 0.
 /// </summary>
 public static class StlWriter
 {
     private const int HeaderSize = 80;
     private const int CancelCheckInterval = 1 << 16;
+
+    /// <summary>
+    /// Writes the parts in their own (print) orientation, laid out as <see cref="ThreeMfWriter"/> lays them
+    /// out: packed in rows on plates of the given size, plates side by side along x.
+    /// </summary>
+    /// <param name="parts">Meshes in millimetres, Z up; the name only labels errors and the layout.</param>
+    public static PlateLayout WriteLaidOut(
+        string path,
+        IReadOnlyList<(string Name, MeshData Mesh)> parts,
+        float plateWidth = ThreeMfWriter.DefaultPlateSize,
+        float plateDepth = ThreeMfWriter.DefaultPlateSize,
+        float spacing = ThreeMfWriter.DefaultSpacing,
+        CancellationToken cancel = default)
+    {
+        var layout = ThreeMfWriter.Arrange(parts, plateWidth, plateDepth, spacing);
+        var plateStarts = ThreeMfWriter.PlateStarts(layout, parts, plateWidth);
+        var placed = parts.Select((p, i) =>
+        {
+            var placement = layout.Parts[i];
+            return (p.Mesh, Matrix4x4.CreateTranslation(placement.Offset + new Vector3(plateStarts[placement.Plate], 0, 0)));
+        }).ToList();
+        Write(path, placed, cancel);
+        return layout;
+    }
 
     /// <param name="parts">Meshes in millimetres, Z up, each with the transform that places it.</param>
     /// <returns>The number of triangles written.</returns>
@@ -35,6 +60,10 @@ public static class StlWriter
                 floor = MathF.Min(floor, Vector3.Transform(v, world).Z);
             }
         }
+        if (floor != float.MaxValue && !float.IsFinite(floor))
+        {
+            throw new ArgumentException("a part is placed at a coordinate that is not a finite number", nameof(parts));
+        }
         var lift = Matrix4x4.CreateTranslation(0, 0, floor == float.MaxValue ? 0 : -floor);
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(path));
@@ -50,7 +79,7 @@ public static class StlWriter
             using (var writer = new BinaryWriter(stream))
             {
                 var header = new byte[HeaderSize];
-                Encoding.ASCII.GetBytes("GrimPlanner assembled build").CopyTo(header, 0); // must not start with "solid"
+                Encoding.ASCII.GetBytes("GrimPlanner build").CopyTo(header, 0); // must not start with "solid"
                 writer.Write(header);
                 writer.Write((uint)count);
                 var written = 0L;

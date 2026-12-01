@@ -185,7 +185,7 @@ public partial class BuilderView : HSplitContainer
         bar.AddChild(SmallButton("builder.save", () => Save(preset: false)));
         _savePreset = SmallButton("builder.save_preset", () => Save(preset: true));
         bar.AddChild(_savePreset);
-        bar.AddChild(SmallButton("builder.export_3mf", () => _exportDialog.PopupCentered(new Vector2I(800, 560))));
+        bar.AddChild(SmallButton("builder.export_stl_separate", () => _exportDialog.PopupCentered(new Vector2I(800, 560))));
         if (_settings().AssembledExportEnabled)
         {
             bar.AddChild(SmallButton("builder.export_stl", () => _stlDialog!.PopupCentered(new Vector2I(800, 560))));
@@ -210,7 +210,7 @@ public partial class BuilderView : HSplitContainer
         _status.AddThemeColorOverride("font_color", AppTheme.Muted);
         column.AddChild(_status);
 
-        _exportDialog = SaveDialog("*.3mf ; 3MF", file => ExportThreeMf(file));
+        _exportDialog = SaveDialog("*.stl ; STL", file => ExportLaidOutStl(file));
         if (_settings().AssembledExportEnabled)
         {
             _stlDialog = SaveDialog("*.stl ; STL", file => ExportAssembledStl(file));
@@ -1718,7 +1718,8 @@ public partial class BuilderView : HSplitContainer
 
     // ---------- export and import ----------
 
-    private async void ExportThreeMf(string file)
+    /// <summary>Every part in its own print orientation, laid out on plates, full detail, in one STL file.</summary>
+    private async void ExportLaidOutStl(string file)
     {
         if (_build is null || _build.Nodes.Count == 0)
         {
@@ -1734,7 +1735,7 @@ public partial class BuilderView : HSplitContainer
                 // full-detail meshes in their own print orientation, laid out on plates
                 var meshes = FullDetailPieces(nodes.Select(n => (n.FilePath, n.Body)).ToList());
                 var parts = nodes.Select((n, i) => (n.Name, meshes[i])).ToList();
-                return ThreeMfWriter.Write(file, parts, settings.PlateWidthMm, settings.PlateDepthMm);
+                return StlWriter.WriteLaidOut(file, parts, settings.PlateWidthMm, settings.PlateDepthMm);
             });
             SetStatusText(Localization.T("builder.exported", nodes.Count, layout.PlateCount)
                           + (layout.Parts.Any(p => p.Oversize) ? "  " + Localization.T("builder.oversize") : string.Empty));

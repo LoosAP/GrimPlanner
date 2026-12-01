@@ -118,10 +118,12 @@ never opens a path from a unit file unless it lies inside a library folder. Unit
 only. A build node may show one split part of its file (`Body`, see `MeshSplitter`); its key is the file key
 plus ":" and the body index (`PartIdentity.ForBody`), so sockets and regions are kept per piece.
 
-*Export.* `ThreeMfWriter` writes each part in its file orientation, dropped to z = 0 and packed on plates of
-the configured size; plates sit side by side in one file. `StlWriter` writes a build assembled: each part
-placed by its world transform (winding turned for a mirroring one), all in one binary STL lifted to z = 0;
-the shells are gathered, not joined. `ThreeMfReader` checks sizes and expands
+*Export.* The builder exports one binary STL through `StlWriter`, either laid out or assembled.
+`StlWriter.WriteLaidOut` takes the layout of `ThreeMfWriter.Arrange`: each part in its file orientation,
+dropped to z = 0 and packed on plates of the configured size, plates side by side. `StlWriter.Write` places
+each part by its world transform (winding turned for a mirroring one), all lifted to z = 0; the shells are
+gathered, not joined. `ThreeMfWriter.Write` (a 3MF of the laid-out parts) is no longer called by the app.
+`ThreeMfReader` checks sizes and expands
 components only after counting the triangles they would produce.
 
 **Painting.** Paint lives on each part's working mesh (the reduced copy the builder clicks on).
@@ -200,7 +202,7 @@ and the work one catalogue may cause: every condition, points or hidden modifier
 
 - `tests/GrimPlanner.Core.Tests`: unit tests for all Core logic, with generated STL files.
 - `godot --headless --path app -- --smoke-test`: builds a temporary library, scans, searches, loads a mesh
-  into Godot, starts and snaps a build, saves and reloads it through SQLite, exports a 3MF, paints the build
+  into Godot, starts and snaps a build, saves and reloads it through SQLite, exports it as STL, paints the build
   from its chapter scheme (bundled paints and schemes, regions, the paint shader), imports a small game
   system, prices and checks an army list and keeps it in SQLite, tracks collection status and paints,
   exports the list as text, PDF and roster, and checks both translations. CI runs it on all three operating systems and again with the exported Linux build.

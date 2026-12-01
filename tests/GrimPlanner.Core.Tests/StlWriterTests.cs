@@ -74,6 +74,51 @@ public sealed class StlWriterTests
     }
 
     [Fact]
+    public void Laid_out_parts_keep_their_orientation_and_sit_where_the_plate_layout_puts_them()
+    {
+        using var temp = new TempFolder();
+        var path = Path.Combine(temp.Path, "plates.stl");
+        var parts = new[]
+        {
+            // Box takes a corner and a size
+            ("wide", ThreeMfWriterTests.Box(new Vector3(-50, -50, 7), new Vector3(100, 80, 10))),
+            ("second", ThreeMfWriterTests.Box(new Vector3(0, 0, -3), new Vector3(90, 20, 5))),
+            ("small", ThreeMfWriterTests.Box(new Vector3(5, 5, 5), new Vector3(10, 10, 20))),
+        };
+
+        var layout = StlWriter.WriteLaidOut(path, parts, plateWidth: 120, plateDepth: 100, spacing: 4);
+        var read = StlReader.Read(path);
+
+        Assert.Equal(parts.Sum(p => p.Item2.TriangleCount), read.TriangleCount);
+        Assert.Equal(2, layout.PlateCount);
+        var starts = ThreeMfWriter.PlateStarts(layout, parts, 120);
+        // each part, moved by its placement and its plate start, is a box of the read mesh: same size, on z = 0
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var (min, max) = parts[i].Item2.Bounds();
+            var shift = layout.Parts[i].Offset + new Vector3(starts[layout.Parts[i].Plate], 0, 0);
+            Assert.Equal(0f, min.Z + shift.Z, 3);
+            var corner = min + shift;
+            var far = max + shift;
+            Assert.Contains(read.Vertices, v => Vector3.Distance(v, corner) < 1e-3f);
+            Assert.Contains(read.Vertices, v => Vector3.Distance(v, far) < 1e-3f);
+        }
+        Assert.Equal(0f, read.Bounds().Min.Z, 3);
+        AssertOutward(read);
+    }
+
+    [Fact]
+    public void A_part_placed_at_a_non_finite_coordinate_is_refused()
+    {
+        using var temp = new TempFolder();
+        var path = Path.Combine(temp.Path, "nan.stl");
+        var box = ThreeMfWriterTests.Box(Vector3.Zero, Vector3.One);
+
+        Assert.Throws<ArgumentException>(() => StlWriter.Write(path, new[] { (box, Matrix4x4.CreateTranslation(0, 0, float.NaN)) }));
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
     public void Nothing_to_write_is_refused()
     {
         using var temp = new TempFolder();

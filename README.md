@@ -24,7 +24,7 @@ GrimPlanner never changes, moves or deletes your model files. It only reads them
   for kits laid out for printing, GrimPlanner proposes sockets (neck, shoulders, hands, waist, back) from the
   flat cut faces, parts snap onto them, and you can turn, move and swap parts. Sockets and builds are saved;
   a named character's build can be its default preset.
-- Export a build's parts to a 3MF plate for Bambu Studio, OrcaSlicer or PrusaSlicer, and share builds as
+- Export a build as one STL file, its parts laid out on plates or the build assembled, and share builds as
   `.grimunit` files.
 - Painting: a build is painted automatically from its chapter's scheme (picked from the library folder),
   part by part and region by region. Fix a region's role once (armour, trim, lens, ...), fill regions or brush

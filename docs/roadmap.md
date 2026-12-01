@@ -22,7 +22,8 @@ macOS build has not been tried on a Mac yet).
   figures are used as they are. Kits laid out for printing are
   assembled once by hand and saved as the model's preset, which opens next time.
 - Builds and sockets in a local SQLite database; `.grimunit` files to share a build with its sockets.
-- 3MF export of a build's parts in their print orientation, laid out on plates of the configured size.
+- STL export of a build: its parts in their print orientation, laid out on plates of the configured size, or
+  the build assembled (the laid-out export used to be a 3MF).
 - OBJ and 3MF preview.
 - The builder can be switched off in Settings.
 

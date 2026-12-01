@@ -16,7 +16,7 @@ namespace GrimPlanner.App;
 /// <summary>
 /// Headless end-to-end check used by CI on every OS: builds a tiny library in a temp folder,
 /// scans it, searches it, loads a mesh into a Godot ArrayMesh, starts a build, saves and reloads
-/// it through SQLite (proving the native library ships with the export), exports a 3MF, paints the
+/// it through SQLite (proving the native library ships with the export), exports it as STL, paints the
 /// build from a chapter scheme (bundled paint and scheme data, regions, the paint shader), imports a
 /// small game system, resolves an army, prices and checks a list and keeps it in SQLite, tracks
 /// collection status and paints, exports the list as text, PDF and roster, and checks the translations.
@@ -132,9 +132,9 @@ public static class SmokeTest
                 Check(System.Text.Encoding.ASCII.GetString(pdf, 0, 4) == "%PDF" && roster.Root?.Name.LocalName == "roster"
                       && ListExport.Text(list.Name, lines).Contains("200 / "), "list export");
             }
-            var plate = System.IO.Path.Combine(root, "plate.3mf");
-            var layout = ThreeMfWriter.Write(plate, build.Nodes.Select(n => (n.Name, MeshFiles.Read(n.FilePath))).ToList());
-            Check(layout.PlateCount == 1 && MeshFiles.Read(plate).TriangleCount == 8, "3MF export");
+            var plate = System.IO.Path.Combine(root, "plate.stl");
+            var layout = StlWriter.WriteLaidOut(plate, build.Nodes.Select(n => (n.Name, MeshFiles.Read(n.FilePath))).ToList());
+            Check(layout.PlateCount == 1 && MeshFiles.Read(plate).TriangleCount == 8, "laid-out STL export");
             var assembled = System.IO.Path.Combine(root, "assembled.stl");
             StlWriter.Write(assembled, build.Nodes.Select(n => (MeshFiles.Read(n.FilePath), build.WorldTransform(n))).ToList());
             Check(MeshFiles.Read(assembled) is { TriangleCount: 8 } stl && MathF.Abs(stl.Bounds().Min.Z) < 1e-3f, "assembled STL export");
