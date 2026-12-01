@@ -652,6 +652,7 @@ public partial class Main : Control
         var builderChanged = updated.BuilderEnabled != _settings.BuilderEnabled || updated.PaintingEnabled != _settings.PaintingEnabled
             || updated.ArmyEnabled != _settings.ArmyEnabled || updated.CollectionEnabled != _settings.CollectionEnabled
             || updated.InventoryEnabled != _settings.InventoryEnabled || updated.RendersEnabled != _settings.RendersEnabled
+            || updated.AssembledExportEnabled != _settings.AssembledExportEnabled
             || updated.ListExportEnabled != _settings.ListExportEnabled || updated.LearnedJointsEnabled != _settings.LearnedJointsEnabled
             || updated.EpicArmageddonEnabled != _settings.EpicArmageddonEnabled || updated.LegionsImperialisEnabled != _settings.LegionsImperialisEnabled;
         _settings = updated;

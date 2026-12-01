@@ -135,6 +135,9 @@ public static class SmokeTest
             var plate = System.IO.Path.Combine(root, "plate.3mf");
             var layout = ThreeMfWriter.Write(plate, build.Nodes.Select(n => (n.Name, MeshFiles.Read(n.FilePath))).ToList());
             Check(layout.PlateCount == 1 && MeshFiles.Read(plate).TriangleCount == 8, "3MF export");
+            var assembled = System.IO.Path.Combine(root, "assembled.stl");
+            StlWriter.Write(assembled, build.Nodes.Select(n => (MeshFiles.Read(n.FilePath), build.WorldTransform(n))).ToList());
+            Check(MeshFiles.Read(assembled) is { TriangleCount: 8 } stl && MathF.Abs(stl.Bounds().Min.Z) < 1e-3f, "assembled STL export");
 
             // splitting a plate of parts: two separate boxes are two pieces, and a piece survives a unit file
             var twoBoxes = TwoBoxes();

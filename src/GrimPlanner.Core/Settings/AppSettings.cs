@@ -53,6 +53,8 @@ public sealed class AppSettings
     public bool InventoryEnabled { get; set; } = true;
     /// <summary>Saving a picture of a build from the builder.</summary>
     public bool RendersEnabled { get; set; } = true;
+    /// <summary>Exporting a build assembled, as it stands in the builder, into one STL file.</summary>
+    public bool AssembledExportEnabled { get; set; } = true;
     /// <summary>Exporting army lists as text, PDF and BattleScribe rosters.</summary>
     public bool ListExportEnabled { get; set; } = true;
     /// <summary>Joints taught in the builder (Teach): an added part goes where it was taught on another.</summary>

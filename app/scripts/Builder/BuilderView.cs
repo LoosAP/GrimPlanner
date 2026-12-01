@@ -57,6 +57,7 @@ public partial class BuilderView : HSplitContainer
     private Button? _teach;
     private Button? _forget;
     private FileDialog _exportDialog = null!;
+    private FileDialog? _stlDialog;
     private FileDialog _unitSaveDialog = null!;
     private FileDialog _unitOpenDialog = null!;
     private Control _assembly = null!;
@@ -185,6 +186,10 @@ public partial class BuilderView : HSplitContainer
         _savePreset = SmallButton("builder.save_preset", () => Save(preset: true));
         bar.AddChild(_savePreset);
         bar.AddChild(SmallButton("builder.export_3mf", () => _exportDialog.PopupCentered(new Vector2I(800, 560))));
+        if (_settings().AssembledExportEnabled)
+        {
+            bar.AddChild(SmallButton("builder.export_stl", () => _stlDialog!.PopupCentered(new Vector2I(800, 560))));
+        }
         bar.AddChild(SmallButton("builder.export_unit", () => _unitSaveDialog.PopupCentered(new Vector2I(800, 560))));
         bar.AddChild(SmallButton("builder.import_unit", () => _unitOpenDialog.PopupCentered(new Vector2I(800, 560))));
         if (_settings().RendersEnabled)
@@ -206,6 +211,10 @@ public partial class BuilderView : HSplitContainer
         column.AddChild(_status);
 
         _exportDialog = SaveDialog("*.3mf ; 3MF", file => ExportThreeMf(file));
+        if (_settings().AssembledExportEnabled)
+        {
+            _stlDialog = SaveDialog("*.stl ; STL", file => ExportAssembledStl(file));
+        }
         if (_settings().RendersEnabled)
         {
             _renderDialog = SaveDialog("*.png ; PNG", file => Render(file));
@@ -1722,31 +1731,61 @@ public partial class BuilderView : HSplitContainer
         {
             var layout = await Task.Run(() =>
             {
-                // full-detail meshes in their own print orientation, laid out on plates; a file
-                // with several split parts in the build is read and split once
-                var files = new Dictionary<string, MeshData>(StringComparer.OrdinalIgnoreCase);
-                var splits = new Dictionary<string, IReadOnlyList<MeshData>>(StringComparer.OrdinalIgnoreCase);
-                MeshData Piece(string path, int? body)
-                {
-                    if (!files.TryGetValue(path, out var mesh))
-                    {
-                        files[path] = mesh = MeshFiles.Read(path);
-                    }
-                    if (body is not { } index)
-                    {
-                        return mesh;
-                    }
-                    if (!splits.TryGetValue(path, out var bodies))
-                    {
-                        splits[path] = bodies = MeshSplitter.Split(mesh);
-                    }
-                    return index < bodies.Count ? bodies[index] : throw new FormatException($"{System.IO.Path.GetFileName(path)} has no part {index + 1}");
-                }
-                var parts = nodes.Select(n => (n.Name, Piece(n.FilePath, n.Body))).ToList();
+                // full-detail meshes in their own print orientation, laid out on plates
+                var meshes = FullDetailPieces(nodes.Select(n => (n.FilePath, n.Body)).ToList());
+                var parts = nodes.Select((n, i) => (n.Name, meshes[i])).ToList();
                 return ThreeMfWriter.Write(file, parts, settings.PlateWidthMm, settings.PlateDepthMm);
             });
             SetStatusText(Localization.T("builder.exported", nodes.Count, layout.PlateCount)
                           + (layout.Parts.Any(p => p.Oversize) ? "  " + Localization.T("builder.oversize") : string.Empty));
+        }
+        catch (Exception error)
+        {
+            SetStatusText(Localization.T("status.warning", error.Message));
+        }
+    }
+
+    /// <summary>The full-detail mesh of each piece; a file with several split parts in the build is read and split once.</summary>
+    private static List<MeshData> FullDetailPieces(IReadOnlyList<(string FilePath, int? Body)> pieces)
+    {
+        var files = new Dictionary<string, MeshData>(StringComparer.OrdinalIgnoreCase);
+        var splits = new Dictionary<string, IReadOnlyList<MeshData>>(StringComparer.OrdinalIgnoreCase);
+        MeshData Piece(string path, int? body)
+        {
+            if (!files.TryGetValue(path, out var mesh))
+            {
+                files[path] = mesh = MeshFiles.Read(path);
+            }
+            if (body is not { } index)
+            {
+                return mesh;
+            }
+            if (!splits.TryGetValue(path, out var bodies))
+            {
+                splits[path] = bodies = MeshSplitter.Split(mesh);
+            }
+            return index < bodies.Count ? bodies[index] : throw new FormatException($"{System.IO.Path.GetFileName(path)} has no part {index + 1}");
+        }
+        return pieces.Select(p => Piece(p.FilePath, p.Body)).ToList();
+    }
+
+    /// <summary>Every part where it stands in the builder, full detail, in one STL file.</summary>
+    private async void ExportAssembledStl(string file)
+    {
+        if (_build is null || _build.Nodes.Count == 0)
+        {
+            return;
+        }
+        SetStatus("builder.exporting");
+        var nodes = _build.Nodes.Select(n => (n.FilePath, n.Body, World: _build.WorldTransform(n))).ToList();
+        try
+        {
+            await Task.Run(() =>
+            {
+                var meshes = FullDetailPieces(nodes.Select(n => (n.FilePath, n.Body)).ToList());
+                return StlWriter.Write(file, nodes.Select((n, i) => (meshes[i], n.World)).ToList());
+            });
+            SetStatusText(Localization.T("builder.exported_stl", nodes.Count));
         }
         catch (Exception error)
         {

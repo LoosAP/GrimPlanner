@@ -119,7 +119,9 @@ only. A build node may show one split part of its file (`Body`, see `MeshSplitte
 plus ":" and the body index (`PartIdentity.ForBody`), so sockets and regions are kept per piece.
 
 *Export.* `ThreeMfWriter` writes each part in its file orientation, dropped to z = 0 and packed on plates of
-the configured size; plates sit side by side in one file. `ThreeMfReader` checks sizes and expands
+the configured size; plates sit side by side in one file. `StlWriter` writes a build assembled: each part
+placed by its world transform (winding turned for a mirroring one), all in one binary STL lifted to z = 0;
+the shells are gathered, not joined. `ThreeMfReader` checks sizes and expands
 components only after counting the triangles they would produce.
 
 **Painting.** Paint lives on each part's working mesh (the reduced copy the builder clicks on).

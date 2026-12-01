@@ -21,6 +21,7 @@ public partial class SettingsDialog : ConfirmationDialog
     private CheckBox _collectionEnabled = null!;
     private CheckBox _inventoryEnabled = null!;
     private CheckBox _rendersEnabled = null!;
+    private CheckBox _assembledExportEnabled = null!;
     private CheckBox _listExportEnabled = null!;
     private CheckBox _learnedJointsEnabled = null!;
     private SpinBox _plateWidth = null!;
@@ -90,11 +91,13 @@ public partial class SettingsDialog : ConfirmationDialog
         form.AddChild(_inventoryEnabled);
         _rendersEnabled = new CheckBox { Text = Localization.T("settings.renders") };
         form.AddChild(_rendersEnabled);
+        _assembledExportEnabled = new CheckBox { Text = Localization.T("settings.assembled_export") };
+        form.AddChild(_assembledExportEnabled);
         _listExportEnabled = new CheckBox { Text = Localization.T("settings.export") };
         form.AddChild(_listExportEnabled);
         _learnedJointsEnabled = new CheckBox { Text = Localization.T("settings.learned_joints") };
         form.AddChild(_learnedJointsEnabled);
-        _builderEnabled.Toggled += on => _paintingEnabled.Disabled = _rendersEnabled.Disabled = _learnedJointsEnabled.Disabled = !on; // they live in the builder
+        _builderEnabled.Toggled += on => _paintingEnabled.Disabled = _rendersEnabled.Disabled = _assembledExportEnabled.Disabled = _learnedJointsEnabled.Disabled = !on; // they live in the builder
         _armyEnabled.Toggled += on => _epicArmageddonEnabled.Disabled = _legionsImperialisEnabled.Disabled = !on; // games of the army tab
         form.AddChild(Row("settings.plate_width", _plateWidth = new SpinBox { MinValue = 50, MaxValue = 2000, Step = 1, Suffix = "mm" }));
         form.AddChild(Row("settings.plate_depth", _plateDepth = new SpinBox { MinValue = 50, MaxValue = 2000, Step = 1, Suffix = "mm" }));
@@ -129,6 +132,7 @@ public partial class SettingsDialog : ConfirmationDialog
             _draft.CollectionEnabled = _collectionEnabled.ButtonPressed;
             _draft.InventoryEnabled = _inventoryEnabled.ButtonPressed;
             _draft.RendersEnabled = _rendersEnabled.ButtonPressed;
+            _draft.AssembledExportEnabled = _assembledExportEnabled.ButtonPressed;
             _draft.ListExportEnabled = _listExportEnabled.ButtonPressed;
             _draft.LearnedJointsEnabled = _learnedJointsEnabled.ButtonPressed;
             _draft.PlateWidthMm = (int)_plateWidth.Value;
@@ -154,10 +158,12 @@ public partial class SettingsDialog : ConfirmationDialog
         _collectionEnabled.ButtonPressed = _draft.CollectionEnabled;
         _inventoryEnabled.ButtonPressed = _draft.InventoryEnabled;
         _rendersEnabled.ButtonPressed = _draft.RendersEnabled;
+        _assembledExportEnabled.ButtonPressed = _draft.AssembledExportEnabled;
         _listExportEnabled.ButtonPressed = _draft.ListExportEnabled;
         _learnedJointsEnabled.ButtonPressed = _draft.LearnedJointsEnabled;
         _paintingEnabled.Disabled = !_draft.BuilderEnabled;
         _rendersEnabled.Disabled = !_draft.BuilderEnabled;
+        _assembledExportEnabled.Disabled = !_draft.BuilderEnabled;
         _learnedJointsEnabled.Disabled = !_draft.BuilderEnabled;
         _epicArmageddonEnabled.Disabled = !_draft.ArmyEnabled;
         _legionsImperialisEnabled.Disabled = !_draft.ArmyEnabled;

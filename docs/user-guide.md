@@ -88,7 +88,9 @@ Press **Build** on a model, or switch to the **Builder** tab.
   Ctrl for 1 mm and 15° steps); drag elsewhere to orbit, right or middle drag to pan, wheel to zoom,
   double-click to frame the build.
 - **Save** keeps the build; **Save as preset** makes it the model's default build. **Export 3MF** writes the
-  parts in their print orientation on plates of your printer's size. **Export unit** / **Import unit** share a
+  parts in their print orientation on plates of your printer's size. **Export assembled STL** writes the whole
+  build as it stands in the builder into one STL file, standing on the bed; every part goes in, set-aside ones
+  too, and the parts are gathered, not joined, so your slicer merges where they overlap. **Export unit** / **Import unit** share a
   build with its saved sockets as a `.grimunit` file. The file records part file names only, not your
   folders; on import (and when a saved build's files have moved) parts are found again in your library by
   their content, even if they were renamed or moved. Parts that aren't in your library are left out.
@@ -191,6 +193,7 @@ list's name and in the saved lists.
 | Collection status | Model and unit status, and what an army still needs. |
 | Paint inventory | My paints, "To buy" in the painting guide, the army's shopping list. |
 | Pictures of builds | The builder's **Picture…** button. |
+| Assembled STL export of builds | The builder's **Export assembled STL** button. |
 | Army list export | The army tab's text, PDF and roster buttons. |
 | Learned joints | The builder's **Teach** and **Forget** buttons; off, the builder works as before: added parts no longer go to taught places and learned sockets are hidden (but kept). |
 | Printer plate width / depth | Plate size used by 3MF export. |
